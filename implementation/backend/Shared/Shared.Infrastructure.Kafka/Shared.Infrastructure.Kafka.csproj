@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Shared.Infrastructure.Postgres/Shared.Infrastructure.Postgres.csproj" />
+    <ProjectReference Include="../Shared.IntegrationEvents/Shared.IntegrationEvents.csproj" />
+    <PackageReference Include="Confluent.Kafka" />
+  </ItemGroup>
+</Project>

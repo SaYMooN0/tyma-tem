@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../TestsCreationService.Core/TestsCreationService.Core.csproj" />
+    <ProjectReference Include="../TestsCreationService.Database/TestsCreationService.Database.csproj" />
+    <ProjectReference Include="../../Shared/Shared.Infrastructure.Kafka/Shared.Infrastructure.Kafka.csproj" />
+  </ItemGroup>
+</Project>

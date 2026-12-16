@@ -1,0 +1,25 @@
+services:
+  minio:
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set a production MinIO user}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set a production MinIO password}
+  postgres:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a production PostgreSQL password}
+  kafka:
+    restart: unless-stopped
+  identity:
+    environment:
+      TeacherRegistration__SecretCode: ${TEACHER_CODE:?Set a production teacher registration code}
+  tests-storage:
+    environment:
+      Internal__ApiKey: ${INTERNAL_API_KEY:?Set a production internal API key}
+  frontend:
+    image: tthack-platform-frontend:prod
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    environment:
+      ORIGIN: https://tthack.gray-advantage.ru

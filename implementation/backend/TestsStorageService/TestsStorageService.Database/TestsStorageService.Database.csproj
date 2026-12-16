@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../TestsStorageService.Core/TestsStorageService.Core.csproj" />
+    <EmbeddedResource Include="Migrations/*.sql" />
+    <ProjectReference Include="../../Shared/Shared.Infrastructure.Postgres/Shared.Infrastructure.Postgres.csproj" />
+  </ItemGroup>
+</Project>

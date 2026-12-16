@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ResultsService.Messaging/ResultsService.Messaging.csproj" />
+    <PackageReference Include="TUnit" />
+  </ItemGroup>
+</Project>

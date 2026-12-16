@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <ProjectReference Include="../MonitoringService.Core/MonitoringService.Core.csproj" />
+    <ProjectReference Include="../MonitoringService.Database/MonitoringService.Database.csproj" />
+  </ItemGroup>
+</Project>

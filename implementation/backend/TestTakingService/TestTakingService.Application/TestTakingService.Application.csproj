@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../../Shared/Shared.WebApplication/Shared.WebApplication.csproj" />
+    <ProjectReference Include="../TestTakingService.Core/TestTakingService.Core.csproj" />
+    <ProjectReference Include="../TestTakingService.Database/TestTakingService.Database.csproj" />
+    <ProjectReference Include="../TestTakingService.Messaging/TestTakingService.Messaging.csproj" />
+
+  </ItemGroup>
+</Project>

@@ -1,0 +1,68 @@
+<Solution>
+  <Folder Name="/Services/GradingService/">
+    <Project Path="GradingService/GradingService.Application/GradingService.Application.csproj" />
+    <Project Path="GradingService/GradingService.Core/GradingService.Core.csproj" />
+    <Project Path="GradingService/GradingService.Database/GradingService.Database.csproj" />
+    <Project Path="GradingService/GradingService.Messaging/GradingService.Messaging.csproj" />
+    <Project Path="GradingService/GradingService.Tests/GradingService.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Services/IdentityService/">
+    <Project Path="IdentityService/IdentityService.Application/IdentityService.Application.csproj" />
+    <Project Path="IdentityService/IdentityService.Core/IdentityService.Core.csproj" />
+    <Project Path="IdentityService/IdentityService.Database/IdentityService.Database.csproj" />
+    <Project Path="IdentityService/IdentityService.Messaging/IdentityService.Messaging.csproj" />
+    <Project Path="IdentityService/IdentityService.Tests/IdentityService.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Services/MonitoringService/">
+    <Project Path="MonitoringService/MonitoringService.Application/MonitoringService.Application.csproj" />
+    <Project Path="MonitoringService/MonitoringService.Core/MonitoringService.Core.csproj" />
+    <Project Path="MonitoringService/MonitoringService.Database/MonitoringService.Database.csproj" />
+    <Project Path="MonitoringService/MonitoringService.Messaging/MonitoringService.Messaging.csproj" />
+    <Project Path="MonitoringService/MonitoringService.Tests/MonitoringService.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Services/ResultsService/">
+    <Project Path="ResultsService/ResultsService.Application/ResultsService.Application.csproj" />
+    <Project Path="ResultsService/ResultsService.Core/ResultsService.Core.csproj" />
+    <Project Path="ResultsService/ResultsService.Database/ResultsService.Database.csproj" />
+    <Project Path="ResultsService/ResultsService.Messaging/ResultsService.Messaging.csproj" />
+    <Project Path="ResultsService/ResultsService.Tests/ResultsService.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Services/SessionsService/">
+    <Project Path="SessionsService/SessionsService.Application/SessionsService.Application.csproj" />
+    <Project Path="SessionsService/SessionsService.Core/SessionsService.Core.csproj" />
+    <Project Path="SessionsService/SessionsService.Database/SessionsService.Database.csproj" />
+    <Project Path="SessionsService/SessionsService.Messaging/SessionsService.Messaging.csproj" />
+  </Folder>
+  <Folder Name="/Services/TestsCreationService/">
+    <Project Path="TestsCreationService/TestsCreationService.Application/TestsCreationService.Application.csproj" />
+    <Project Path="TestsCreationService/TestsCreationService.Core/TestsCreationService.Core.csproj" />
+    <Project Path="TestsCreationService/TestsCreationService.Database/TestsCreationService.Database.csproj" />
+    <Project Path="TestsCreationService/TestsCreationService.Messaging/TestsCreationService.Messaging.csproj" />
+  </Folder>
+  <Folder Name="/Services/TestsStorageService/">
+    <Project Path="TestsStorageService/TestsStorageService.Application/TestsStorageService.Application.csproj" />
+    <Project Path="TestsStorageService/TestsStorageService.Core/TestsStorageService.Core.csproj" />
+    <Project Path="TestsStorageService/TestsStorageService.Database/TestsStorageService.Database.csproj" />
+    <Project Path="TestsStorageService/TestsStorageService.Messaging/TestsStorageService.Messaging.csproj" />
+  </Folder>
+  <Folder Name="/Services/TestTakingService/">
+    <Project Path="Tests/TestTakingService.Tests/TestTakingService.Tests.csproj" />
+    <Project Path="TestTakingService/TestTakingService.Application/TestTakingService.Application.csproj" />
+    <Project Path="TestTakingService/TestTakingService.Core/TestTakingService.Core.csproj" />
+    <Project Path="TestTakingService/TestTakingService.Database/TestTakingService.Database.csproj" />
+    <Project Path="TestTakingService/TestTakingService.Messaging/TestTakingService.Messaging.csproj" />
+  </Folder>
+  <Folder Name="/Shared/">
+    <Project Path="Shared/Shared.Auth/Shared.Auth.csproj" />
+    <Project Path="Shared/Shared.Domain/Shared.Domain.csproj" />
+    <Project Path="Shared/Shared.IntegrationEvents/Shared.IntegrationEvents.csproj" />
+    <Project Path="Shared/Shared.WebApplication/Shared.WebApplication.csproj" />
+  </Folder>
+  <Folder Name="/Shared/Infrastructure/">
+    <Project Path="Shared/Shared.Infrastructure.Kafka/Shared.Infrastructure.Kafka.csproj" />
+    <Project Path="Shared/Shared.Infrastructure.Postgres/Shared.Infrastructure.Postgres.csproj" />
+  </Folder>
+  <Folder Name="/Shared/Tests/">
+    <Project Path="Tests/Platform.TestRules.Tests/Platform.TestRules.Tests.csproj" />
+  </Folder>
+</Solution>

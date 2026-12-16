@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "identityservice.core": {
+        "type": "Project",
+        "dependencies": {
+          "Shared.Domain": "[1.0.0, )"
+        }
+      },
+      "shared.domain": {
+        "type": "Project"
+      },
+      "shared.integrationevents": {
+        "type": "Project",
+        "dependencies": {
+          "Shared.Domain": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

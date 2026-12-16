@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Shared/Shared.WebApplication/Shared.WebApplication.csproj" />
+    <ProjectReference Include="../../TestTakingService/TestTakingService.Core/TestTakingService.Core.csproj" />
+    <ProjectReference Include="../../TestTakingService/TestTakingService.Database/TestTakingService.Database.csproj" />
+    <PackageReference Include="TUnit" />
+  </ItemGroup>
+</Project>

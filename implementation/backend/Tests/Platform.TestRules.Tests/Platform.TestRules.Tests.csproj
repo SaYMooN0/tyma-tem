@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Shared/Shared.IntegrationEvents/Shared.IntegrationEvents.csproj" />
+    <PackageReference Include="TUnit" />
+    <ProjectReference Include="../../TestsCreationService/TestsCreationService.Database/TestsCreationService.Database.csproj" />
+    <ProjectReference Include="../../TestsStorageService/TestsStorageService.Database/TestsStorageService.Database.csproj" />
+    <ProjectReference Include="../../Shared/Shared.WebApplication/Shared.WebApplication.csproj" />
+    <ProjectReference Include="../../SessionsService/SessionsService.Database/SessionsService.Database.csproj" />
+  </ItemGroup>
+</Project>

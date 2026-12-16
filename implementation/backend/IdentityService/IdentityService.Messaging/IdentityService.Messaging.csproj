@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Shared/Shared.IntegrationEvents/Shared.IntegrationEvents.csproj" />
+    <ProjectReference Include="../IdentityService.Core/IdentityService.Core.csproj" />
+  </ItemGroup>
+</Project>

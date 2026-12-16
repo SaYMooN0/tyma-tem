@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Shared/Shared.Infrastructure.Postgres/Shared.Infrastructure.Postgres.csproj" />
+    <ProjectReference Include="../IdentityService.Core/IdentityService.Core.csproj" />
+    <ProjectReference Include="../IdentityService.Messaging/IdentityService.Messaging.csproj" />
+    <EmbeddedResource Include="Migrations/*.sql" LogicalName="Identity.Database.Migrations.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

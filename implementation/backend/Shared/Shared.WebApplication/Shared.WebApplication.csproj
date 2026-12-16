@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Minio" />
+    <ProjectReference Include="../Shared.Domain/Shared.Domain.csproj" />
+    <ProjectReference Include="../Shared.Auth/Shared.Auth.csproj" />
+    <ProjectReference Include="../Shared.Infrastructure.Postgres/Shared.Infrastructure.Postgres.csproj" />
+    <ProjectReference Include="../Shared.Infrastructure.Kafka/Shared.Infrastructure.Kafka.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>

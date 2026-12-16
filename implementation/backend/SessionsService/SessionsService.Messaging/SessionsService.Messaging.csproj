@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../SessionsService.Core/SessionsService.Core.csproj" />
+    <ProjectReference Include="../SessionsService.Database/SessionsService.Database.csproj" />
+    <ProjectReference Include="../../Shared/Shared.Infrastructure.Kafka/Shared.Infrastructure.Kafka.csproj" />
+  </ItemGroup>
+</Project>

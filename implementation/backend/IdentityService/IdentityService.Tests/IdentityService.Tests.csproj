@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <ProjectReference Include="../IdentityService.Core/IdentityService.Core.csproj" />
+    <ProjectReference Include="../IdentityService.Database/IdentityService.Database.csproj" />
+    <ProjectReference Include="../../Shared/Shared.Auth/Shared.Auth.csproj" />
+    <ProjectReference Include="../../Shared/Shared.IntegrationEvents/Shared.IntegrationEvents.csproj" />
+  </ItemGroup>
+</Project>

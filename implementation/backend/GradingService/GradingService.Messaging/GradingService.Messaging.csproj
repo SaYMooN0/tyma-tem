@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Shared/Shared.Infrastructure.Kafka/Shared.Infrastructure.Kafka.csproj" />
+    <ProjectReference Include="../GradingService.Database/GradingService.Database.csproj" />
+  </ItemGroup>
+</Project>
