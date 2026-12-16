@@ -1,0 +1,38 @@
+name: Deploy tthack to production
+
+on:
+  push:
+    branches:
+      - prod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tthack-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Deploy the prod revision
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.TTHACK_DEPLOY_SSH_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f -- "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          unset DEPLOY_SSH_KEY
+          cat > "$ssh_dir/known_hosts" <<'KNOWN_HOSTS'
+          85.198.98.148 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMLlkk6zept8ftxIghx4ONFwv3NOM/aPQA/endCSIALl
+          KNOWN_HOSTS
+          ssh -nT -p 22 -i "$ssh_dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=15 \
+            -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
+            gray@85.198.98.148 "$GITHUB_SHA"
