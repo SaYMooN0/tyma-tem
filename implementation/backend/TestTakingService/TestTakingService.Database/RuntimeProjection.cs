@@ -122,6 +122,10 @@ internal sealed partial class PostgresRuntime
 
         await FinishOpenAttempts(db, tx, row, null, message.CutoffAt.ToUniversalTime(), ct);
         await CloseActiveRun(db, tx, row, message.CutoffAt.ToUniversalTime(), ct);
+        // The worker can run after a scheduled or manual cutoff. Keep the actual boundary.
+        await db.ExecuteAsync(new CommandDefinition("""
+            UPDATE session_runtime SET submission_cutoff=@CutoffAt WHERE session_id=@SessionId
+            """, new { message.SessionId, CutoffAt = message.CutoffAt.ToUniversalTime() }, tx, cancellationToken: ct));
         row.FinishedAt = time.GetUtcNow();
         row.ActiveRun = null;
         row.ScheduleRevision = Math.Max(row.ScheduleRevision, message.SessionRevision);

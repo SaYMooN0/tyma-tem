@@ -92,7 +92,9 @@ internal sealed class PostgresPublishedTests(PlatformDatabase store, TimeProvide
         return rows.Select(row => {
             var question = AppJson.Read<Question>(row.Question);
             ContentRules.RequireValid(question.ContentItems, true);
-            return new BankQuestion(TestId.Create(row.TestVersionId), row.TestName, question);
+            return new BankQuestion(TestId.Create(row.TestVersionId), row.TestName, question with {
+                BankSource = new(row.TestVersionId, question.QuestionId)
+            });
         }).ToArray();
     }
 
@@ -127,9 +129,29 @@ internal sealed class PostgresPublishedTests(PlatformDatabase store, TimeProvide
             GeneratorVersion = VariantGenerator.CurrentVersion,
             Json = AppJson.Write(content)
         }, tx, cancellationToken: ct));
-        if (storedId.HasValue)
+        if (storedId.HasValue) {
+            // Kafka orders requests by draft. Archived and deleted versions still count as earlier publications.
+            var first = !await db.ExecuteScalarAsync<bool>(new CommandDefinition("""
+                SELECT EXISTS (SELECT 1 FROM published_tests WHERE draft_id=@Draft AND test_version_id<>@Id)
+                """, new { Draft = e.DraftTestId.Value, Id = id }, tx, cancellationToken: ct));
+            var sources = content.Questions!.Select(q => q.BankSource).OfType<BankSource>().ToArray();
+            var fromBank = 0;
+            if (first && sources.Length > 0) {
+                // Check the source against an immutable publication. Edited questions keep their provenance.
+                fromBank = await db.ExecuteScalarAsync<int>(new CommandDefinition("""
+                    SELECT count(*)::int FROM unnest(@Tests, @Questions) AS src(test_id, question_id)
+                    JOIN published_tests p ON p.test_version_id=src.test_id
+                    WHERE EXISTS (SELECT FROM jsonb_array_elements(p.content->'questions') q
+                                  WHERE q->>'questionId'=src.question_id::text)
+                    """, new {
+                    Tests = sources.Select(x => x.TestId).ToArray(),
+                    Questions = sources.Select(x => x.QuestionId).ToArray()
+                }, tx, cancellationToken: ct));
+            }
             await Outbox.Add(db, tx, TopicNames.TestCreated, id,
-                new TestCreated(TestId.Create(id), e.PublicationId, e.DraftTestId, e.AuthorId, content.Name!, now, content.Settings!), ct);
+                new TestCreated(TestId.Create(id), e.PublicationId, e.DraftTestId, e.AuthorId, content.Name!, now, content.Settings!,
+                    e.DraftCreatedAt, first ? content.Questions!.Length : null, first ? fromBank : null), ct);
+        }
         return new Ok();
     }
 

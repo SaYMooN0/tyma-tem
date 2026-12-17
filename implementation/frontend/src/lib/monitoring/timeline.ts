@@ -1,5 +1,7 @@
 import { confirmed, type ConfirmedEvent, type EventRow, type EventKind } from "./events.ts";
 
+import { signalGroup } from "./signals.ts";
+
 export type Step = {
   studentId: string;
   attemptId: string;
@@ -17,6 +19,7 @@ export type Entry = {
   at: string;
   time: number;
   position?: number | null;
+  questionId?: string | null;
   kind: Step["kind"] | EventKind;
   signal?: ConfirmedEvent;
 };
@@ -25,6 +28,7 @@ export type Entry = {
 export function timeline(steps: Step[], rows: EventRow[], questions: string[] = []) {
   const entries: Entry[] = [];
   const attempts = new Map<string, number>();
+  const questionPositions = new Map(questions.map((id, i) => [id, i]));
   const positions = new Map<string, number>();
   for (const [index, step] of steps.entries()) {
     attempts.set(step.attemptId, step.attemptNumber);
@@ -33,9 +37,10 @@ export function timeline(steps: Step[], rows: EventRow[], questions: string[] = 
   }
   for (const row of rows) {
     const signal = confirmed(row);
-    const index = questions.indexOf(row.questionId);
+    const index = questionPositions.get(row.questionId);
     entries.push({
       signal,
+      questionId: row.questionId,
       kind: signal.type,
       id: row.eventId,
       time: Date.parse(row.occurredAt),
@@ -43,7 +48,7 @@ export function timeline(steps: Step[], rows: EventRow[], questions: string[] = 
       studentId: row.studentId,
       attemptId: row.attemptId,
       attemptNumber: attempts.get(row.attemptId),
-      position: index >= 0 ? index : positions.get(row.attemptId + ":" + row.questionId)
+      position: index ?? positions.get(row.attemptId + ":" + row.questionId)
     });
   }
   const rank = (e: Entry) => (e.kind === "Started" ? -1 : e.kind === "Submitted" ? 1 : 0);
@@ -63,7 +68,7 @@ export function overview(entries: Entry[], roster: string[]) {
   for (const entry of entries) {
     const item = person(entry.studentId);
     item.attempts.set(entry.attemptId, entry.attemptNumber);
-    if (entry.signal) item.signals++;
+    if (signalGroup(entry) != null) item.signals++;
     if (entry.kind === "Submitted") item.submitted++;
   }
   return people;

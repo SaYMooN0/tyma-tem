@@ -11,5 +11,8 @@ public sealed record TestCreated(
     Guid AuthorId,
     string Name,
     DateTimeOffset PublishedAt,
-    TestSettings Settings
+    TestSettings Settings,
+    DateTimeOffset? DraftCreatedAt = null,
+    int? FirstQuestionCount = null,
+    int? FirstBankCount = null
 ) : IntegrationEvent;

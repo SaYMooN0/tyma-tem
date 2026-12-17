@@ -24,5 +24,9 @@ export async function copyTest(token: string, content: TestContent) {
   if (!created.isOk) return created;
   const blank = await drafts.read(fetch, token, created.draftTestId);
   if (!blank.isOk) return blank;
-  return drafts.save(fetch, token, created.draftTestId, blank.revision, { ...content, name });
+  return drafts.save(fetch, token, created.draftTestId, blank.revision, {
+    ...content,
+    name,
+    questions: content.questions.map((question) => ({ ...question, bankSource: undefined }))
+  });
 }

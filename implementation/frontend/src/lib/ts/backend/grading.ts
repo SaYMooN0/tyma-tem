@@ -17,6 +17,7 @@ export type Grading = {
     rule: Rule;
     maxScore: number;
     score?: number | null;
+    scoreSource?: "Manual" | "Automatic" | null;
   })[];
   grade?: Grade | null;
 };
@@ -34,7 +35,12 @@ class GradingService extends ApiBackendService {
     revision: number,
     questionGrades: { questionId: string; score: number }[]
   ) {
-    return this.PUT<Failure, Grading>(f, `/attempts/${id}/grades`, { revision, questionGrades }, { token });
+    return this.PUT<Failure, Grading>(
+      f,
+      `/attempts/${id}/grades`,
+      { revision, questionGrades },
+      { token, signal: AbortSignal.timeout(20000) }
+    );
   }
 }
 export const ApiGradingService = new GradingService();

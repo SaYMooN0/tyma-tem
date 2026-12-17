@@ -14,7 +14,7 @@ namespace TestsCreationService.Database;
 internal sealed class PostgresDrafts(PlatformDatabase store, TimeProvider time) : IDrafts, IDraftPublicationProjection
 {
     private sealed record CurrentRevision(int Revision, bool Unchanged);
-    private sealed record DraftRow(Guid DraftId, int Revision, string Content);
+    private sealed record DraftRow(Guid DraftId, int Revision, string Content, DateTimeOffset CreatedAt);
     private sealed record DraftCardRow(
         Guid DraftId,
         string? Name,
@@ -133,7 +133,7 @@ internal sealed class PostgresDrafts(PlatformDatabase store, TimeProvider time) 
 
     private static Task<DraftRow?> Lock(NpgsqlConnection db, NpgsqlTransaction tx, DraftTestId draft, UserId author, CancellationToken ct) =>
         db.QuerySingleOrDefaultAsync<DraftRow>(new CommandDefinition("""
-            SELECT draft_id,revision,content::text FROM test_drafts WHERE draft_id=@Id AND author_id=@Author FOR UPDATE
+            SELECT draft_id,revision,content::text,created_at FROM test_drafts WHERE draft_id=@Id AND author_id=@Author FOR UPDATE
             """, new { Id = draft.Value, Author = author.Value }, tx, cancellationToken: ct));
 
     public async Task<ErrOr<Guid>> Publish(DraftTestId draft, UserId author, int revision, CancellationToken ct) {
@@ -165,7 +165,7 @@ internal sealed class PostgresDrafts(PlatformDatabase store, TimeProvider time) 
                 """, new { PublicationId = publicationId, Keys = keys }, tx, cancellationToken: ct));
         }
         await Outbox.Add(db, tx, TopicNames.TestPublicationRequested, row.DraftId,
-            new TestPublicationRequested(publicationId, draft, row.Revision, author.Value, content), ct);
+            new TestPublicationRequested(publicationId, draft, row.Revision, author.Value, content, row.CreatedAt), ct);
         await tx.CommitAsync(ct);
         return new Ok<Guid>(publicationId);
     }
@@ -183,7 +183,7 @@ internal sealed class PostgresDrafts(PlatformDatabase store, TimeProvider time) 
     private static async Task<ErrOr<DraftDetails>> Read(NpgsqlConnection db, NpgsqlTransaction? tx, DraftTestId draft,
         UserId author, CancellationToken ct) {
         using var rows = await db.QueryMultipleAsync(new CommandDefinition("""
-            SELECT draft_id, revision, content::text
+            SELECT draft_id, revision, content::text, created_at
             FROM test_drafts WHERE draft_id=@Id AND author_id=@Author;
             SELECT p.publication_id,p.draft_revision,p.requested_at,p.published_version
             FROM draft_publications p JOIN test_drafts d USING(draft_id)

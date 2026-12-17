@@ -1,2 +1,0 @@
-used_memory:4011616
-used_memory_rss:12406784

@@ -23,3 +23,18 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       ORIGIN: https://tthack.gray-advantage.ru
+
+# Use a new prefix only for a deliberate, isolated reset of all persistent state.
+volumes:
+  postgres-data:
+    name: ${TTHACK_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_postgres-data
+  kafka-data:
+    name: ${TTHACK_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_kafka-data
+  question-files:
+    name: ${TTHACK_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_question-files
+  public-keys:
+    name: ${TTHACK_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_public-keys
+  private-access:
+    name: ${TTHACK_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_private-access
+  private-monitoring:
+    name: ${TTHACK_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_private-monitoring

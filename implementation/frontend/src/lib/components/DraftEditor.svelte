@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { BankItem } from "$lib/ts/backend/tests-storage";
   import { untrack, tick, onDestroy, onMount } from "svelte";
+  import { recovery } from "$lib/ts/recovery";
   import { beforeNavigate, goto } from "$app/navigation";
   import { navigating, page } from "$app/state";
   import PageTabs from "./PageTabs.svelte";
   import Dialog from "./Dialog.svelte";
   import SavePanel from "./draft/SavePanel.svelte";
-  import { refreshFilters } from "./draft/structure";
+  import { fixedSlots, refreshFilters } from "./draft/structure";
   import { panelLabels, type Panel } from "./content/panel-layout.svelte";
   import MainChanges from "./draft/MainChanges.svelte";
   import Publication from "./draft/Publication.svelte";
@@ -242,7 +243,34 @@
   }
   let savedContent = $state(untrack(() => JSON.stringify(content)));
   const dirty = $derived(!!unconfirmed || signature !== savedContent || pending > 0);
+  const backup = untrack(() =>
+    recovery<{ revision: number; content: TestContent }>(page.data.account?.user.userId, "draft." + model.draftTestId)
+  );
+  const local = untrack(() => backup.read());
+  let storageError = $state(false);
+  let recovered = $state(false);
+  let stale = $state(!!local && local.revision !== untrack(() => revision));
+  function restore() {
+    const copy = local?.content;
+    if (copy && Array.isArray(copy.questions) && Array.isArray(copy.structure) && copy.settings) {
+      // Only restore fields edited by the questions and structure panels.
+      content.questions = copy.questions;
+      content.structure = copy.structure;
+      content.settings.questionOrder = copy.settings.questionOrder;
+      recovered = true;
+    }
+    stale = false;
+  }
+  untrack(() => {
+    if (!stale) restore();
+  });
+  $effect(() => {
+    if (stale) return;
+    if (!dirty) recovered = false;
+    storageError = !backup.write(dirty ? { revision, content } : undefined);
+  });
   beforeNavigate((nav) => {
+    if (nav.willUnload || !nav.to) return;
     if (
       leaving ||
       main.changes.dirty ||
@@ -252,7 +280,6 @@
     )
       return;
     nav.cancel();
-    if (nav.willUnload || !nav.to) return;
     const url = nav.to.url;
     if (nav.type === "popstate") proceed = () => history.go(nav.delta);
     else if (url.pathname === "/login") proceed = () => void logout();
@@ -261,6 +288,7 @@
   });
   async function leaveDraft(discard = false) {
     if (!discard && !(await flush())) return;
+    if (discard) backup.write(undefined);
     const next = proceed;
     leave.close();
     leaving = true;
@@ -484,6 +512,17 @@
 <div class="builder" inert={!!navigating.to && navigating.to.url.pathname !== page.url.pathname}>
   <h1 class="visually-hidden">Конструктор теста · {content.name || "Без названия"}</h1>
   <PageTabs label="Редактирование теста" items={tabs} current={tab} />
+  {#if stale}
+    <div class="line notice" role="status">
+      После последней правки на устройстве тест изменился на сервере. Заменить вопросы и структуру локальной копией?
+      <button onclick={restore}>Восстановить</button>
+      <button onclick={() => (stale = false)}>Оставить данные сервера</button>
+    </div>
+  {:else if storageError && dirty}
+    <p class="field-error" role="alert">Локальная копия недоступна. Сохраните тест перед выходом.</p>
+  {:else if recovered && dirty}
+    <p class="notice" role="status">Восстановлены вопросы и структура с этого устройства.</p>
+  {/if}
   {#if error && tab !== "publication"}
     <div role="alert" class="error">
       {error}
@@ -494,7 +533,7 @@
       {/each}
     </div>
   {/if}
-  <div class="body" bind:this={body}>
+  <div class="body" inert={stale} bind:this={body}>
     {#if tab === "questions"}
       {#if active}
         <div class="questions">
@@ -508,7 +547,7 @@
                 {managed}
                 disabled={!!pending}
                 atLimit={content.questions.length >= questionLimit}
-                duplicate={() => addQuestions([active])}
+                duplicate={() => addQuestions([{ ...active, bankSource: undefined }])}
                 remove={() => removeDialog.open()}
               />
               <ContentEditor
@@ -579,6 +618,11 @@
         {publication}
         syncFailure={dirty && failedSnapshot ? { error, issues: fieldErrors } : undefined}
         synchronizing={saving || (dirty && !failedSnapshot)}
+        fillStructure={() => {
+          if (content.structure.length || pending || saving || publishing || !content.questions.length) return;
+          content.structure = fixedSlots(content.questions);
+          void preview();
+        }}
         check={preview}
         {fix}
         {assign}
@@ -603,6 +647,7 @@
     />
   {:else if tab !== "publication" && tab !== "questions"}
     <MainChanges
+      draftId={model.draftTestId}
       changes={main.changes}
       {token}
       save={saveMain}

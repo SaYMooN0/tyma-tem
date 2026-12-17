@@ -157,6 +157,47 @@ public sealed class SessionTests
             await Assert.That(await db.ExecuteScalarAsync<int>("SELECT count(*)::int FROM outbox")).IsEqualTo(3);
         });
 
+    [Test]
+    public Task MetricsJoinTheFirstPublicationWithTheFirstGroupAssignmentAcrossVersions(CancellationToken ct) =>
+        WithSessions(ct, async (store, database) => {
+            var author = UserId.Create(Guid.NewGuid());
+            var other = UserId.Create(Guid.NewGuid());
+            var first = TestId.Create(Guid.NewGuid());
+            var next = TestId.Create(Guid.NewGuid());
+            var published = DateTimeOffset.UtcNow.AddMinutes(-10);
+            var created = new TestCreated(first, Guid.NewGuid(), DraftTestId.Create(Guid.NewGuid()), author.Value,
+                "Первая версия", published, new(), published.AddMinutes(-20), 4, 1);
+            var projection = (ISessionProjection)store;
+            await using var db = await database.Open(ct);
+            await using (var tx = await db.BeginTransactionAsync(ct)) {
+                await projection.ApplyCreated(db, tx, created, ct);
+                await projection.ApplyCreated(db, tx, created with {
+                    TestId = next, PublicationId = Guid.NewGuid(), FirstQuestionCount = null, FirstBankCount = null
+                }, ct);
+                await tx.CommitAsync(ct);
+            }
+            var input = new NewSession(next, "Семинар", [], [Guid.NewGuid()],
+                new(SessionTimeMode.Manual), new(SessionTimeMode.Manual), 2);
+            var id = SessionId.Create(Value(await store.Create(input, author, GetTest, ct)).SessionId);
+            _ = Value(await store.Create(input with { GroupIds = ["А"] }, other, GetTest, ct));
+            var before = (await store.TestMetrics(author, ct)).Single();
+            await Assert.That(before is { BankCount: 1, QuestionCount: 4, Pilot: false, AssignedAt: null }).IsTrue();
+            _ = Value(await store.Update(id, author, new(null, ["А"], null, null, null), ct));
+            var stamp = (await store.TestMetrics(author, ct)).Single().AssignedAt;
+            await Assert.That(stamp > published).IsTrue();
+            _ = Value(await store.Update(id, author, new(null, [], null, null, null), ct));
+            _ = Value(await store.Create(input with { GroupIds = ["А"] }, author, GetTest, ct));
+            await Assert.That(await store.SetTestMetric(other, first.Value, true, 12, ct)).IsFalse();
+            await Assert.That(await store.SetTestMetric(author, first.Value, true, 42.5m, ct)).IsTrue();
+            var after = (await store.TestMetrics(author, ct)).Single();
+            await Assert.That(after.AssignedAt).IsEqualTo(stamp);
+            await Assert.That(after.BaselineMinutes).IsEqualTo(42.5m);
+            await Assert.That(after.Pilot).IsTrue();
+            await Assert.That(await store.TestMetrics(other, ct)).IsEmpty();
+            await Assert.That(await store.SetTestMetric(author, first.Value, false, null, ct)).IsTrue();
+            await Assert.That((await store.TestMetrics(author, ct)).Single().BaselineMinutes).IsNull();
+        });
+
     private static async Task WithSessions(CancellationToken ct, Func<ISessions, PlatformDatabase, Task> test) {
         var connection = Environment.GetEnvironmentVariable("PLATFORM_TEST_POSTGRES");
         if (string.IsNullOrWhiteSpace(connection)) Skip.Test("Set PLATFORM_TEST_POSTGRES to run with PostgreSQL.");

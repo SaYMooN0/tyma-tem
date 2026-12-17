@@ -50,7 +50,7 @@ export class PublicationFlow {
   async check(token: string, content: TestContent) {
     const { stateName } = this.state;
     if (this.request || stateName === "published" || stateName === "stale") return;
-    if (this.state.stateName === "waiting") return this.confirm(token, this.state.publicationId);
+    if (this.state.stateName === "waiting") return this.confirmPublication(token, this.state.publicationId);
     this.state = { stateName: "checking" };
     const request = this.begin();
     try {
@@ -76,7 +76,7 @@ export class PublicationFlow {
         else this.reject(result);
         return;
       }
-      await this.confirm(token, result.publicationId);
+      await this.confirmPublication(token, result.publicationId);
     } finally {
       if (this.request === request) this.request = undefined;
     }
@@ -93,7 +93,7 @@ export class PublicationFlow {
   }
 
   // A lost POST response is ambiguous. Read the revision before offering another publication.
-  private async confirm(token: string, publicationId?: string) {
+  private async confirmPublication(token: string, publicationId?: string) {
     this.state = { stateName: "publishing" };
     const request = this.begin();
     try {

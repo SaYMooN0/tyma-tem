@@ -6,6 +6,8 @@ namespace SessionsService.Core;
 
 public interface ISessions
 {
+    Task<IReadOnlyList<TestMetric>> TestMetrics(UserId author, CancellationToken ct);
+    Task<bool> SetTestMetric(UserId author, Guid testId, bool pilot, decimal? baselineMinutes, CancellationToken ct);
     Task<bool> HasOpenSessions(TestId testId, CancellationToken ct);
     Task<IReadOnlyList<TestId>> MissingCatalogEntries(CancellationToken ct);
     Task FillCatalogEntry(TestId testId, string name, NavigationMode navigation, CancellationToken ct);

@@ -3,6 +3,10 @@ import type { Question, TestContent } from "$lib/ts/backend/questions";
 export type Slot = TestContent["structure"][number];
 export type Group = { start: number; slots: Slot[]; slot: Slot };
 
+export function fixedSlots(questions: Question[]): Slot[] {
+  return questions.map(({ questionId }) => ({ kind: "Fixed", slotId: crypto.randomUUID(), questionIds: [questionId] }));
+}
+
 export function groupsOf(slots: Slot[]) {
   const groups: Group[] = [];
   let previous = "";

@@ -17,7 +17,7 @@
   let { onidentity, joining, initialRole }: Props = $props();
   const role = untrack(() => initialRole);
   let step = $state<Step>(role === "student" || role === "teacher" ? "credentials" : "login");
-  let teacher = $state(role === "teacher");
+  let teacher = $state(untrack(() => !joining && role === "teacher"));
   let saving = $state(false);
   let form: HTMLFormElement;
   const values = $state({
@@ -155,7 +155,14 @@
           </div>
         {/if}
       </div>
-      {#if joining}<p class="quiet">Для подключения по приглашению войдите как студент.</p>{/if}
+      {#if joining}
+        <p class="invitation">
+          <strong>Приглашение на тест</strong>
+          {registering
+            ? "Зарегистрируйтесь как студент, чтобы подключиться."
+            : "Войдите как студент, чтобы подключиться."}
+        </p>
+      {/if}
       {#key step}
         <div class="stage">
           {#if step === "profile"}
@@ -181,10 +188,12 @@
               error={errors.middleName}
             />
 
-            <div class="roles" class:teacher role="radiogroup" aria-label="Роль">
-              <label><input type="radio" name="role" value={false} bind:group={teacher} />Я студент</label>
-              <label><input type="radio" name="role" value={true} bind:group={teacher} />Я преподаватель</label>
-            </div>
+            {#if !joining}
+              <div class="roles" class:teacher role="radiogroup" aria-label="Роль">
+                <label><input type="radio" name="role" value={false} bind:group={teacher} />Я студент</label>
+                <label><input type="radio" name="role" value={true} bind:group={teacher} />Я преподаватель</label>
+              </div>
+            {/if}
             {#key teacher}
               <div class="role-field">
                 {#if teacher}
@@ -259,7 +268,7 @@
     position: sticky;
     top: 0;
     height: 100dvh;
-    background: radial-gradient(ellipse at 40% 42%, #e1edff, #f3f7ff 72%, #eef6fb);
+    background: var(--editor-surface);
   }
   .art::before,
   .art::after {
@@ -269,11 +278,11 @@
     pointer-events: none;
   }
   .art::before {
-    background: radial-gradient(circle, #7295c83b 1px, transparent 1.3px) center / 24px 24px;
-    mask-image: radial-gradient(ellipse, black 28%, transparent 76%);
+    background: radial-gradient(circle, var(--primary-border) 1px, transparent 1.3px) center / 24px 24px;
+    mask-image: radial-gradient(ellipse, black 18%, transparent 72%);
   }
   .art::after {
-    background: url("/login-cards.svg") center / min(83%, 76dvh, 42rem) auto no-repeat;
+    background: url("/login-cards.svg") center / min(87%, 78dvh, 45rem) auto no-repeat;
   }
   .brand {
     position: absolute;
@@ -288,7 +297,7 @@
     font-weight: 800;
   }
   .brand img {
-    mix-blend-mode: multiply;
+    border-radius: 20%;
   }
   form {
     place-self: center;
@@ -325,8 +334,17 @@
     align-items: center;
     height: 3rem;
   }
-  .quiet {
+  .invitation {
     margin-bottom: 1.5rem;
+    padding-left: 0.875rem;
+    border-left: 3px solid var(--accent);
+    color: var(--muted);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+  .invitation strong {
+    display: block;
+    color: var(--text);
   }
   .steps {
     display: flex;
@@ -485,6 +503,17 @@
     }
     footer {
       gap: 0.625rem;
+    }
+  }
+  @media (width < 54rem) and (height < 30rem) {
+    .art {
+      display: none;
+    }
+    form {
+      padding-block: 0.75rem;
+    }
+    .progress-slot:empty {
+      height: 1rem;
     }
   }
   @media (prefers-reduced-motion: no-preference) {

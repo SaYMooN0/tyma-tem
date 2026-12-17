@@ -10,6 +10,7 @@
   import { rosterNames } from "./session/roster-directory.svelte";
   import { points, statuses } from "./history/review";
   import { matchesPerson, pending, status, type Attempt } from "./grading/sheet";
+  import ConfirmAction from "./ConfirmAction.svelte";
   import Grading from "./grading/Grading.svelte";
   import StatusLabel from "./StatusLabel.svelte";
   import PageControls from "./PageControls.svelte";
@@ -39,6 +40,11 @@
       .sort((a, b) => a.name.localeCompare(b.name, "ru") || a.item.studentId.localeCompare(b.item.studentId))
   );
   const queue = $derived(filtered.flatMap(({ item }) => pending(item).map((a) => a.attemptId)));
+  const attempts = $derived(
+    filtered.flatMap(({ item }) =>
+      item.attempts.filter((a) => a.grade || a.status === "Pending").map((a) => a.attemptId)
+    )
+  );
   const pages = $derived(Math.ceil(filtered.length / rosterPageSize));
   const page = $derived(
     Math.min(Math.max(1, pages), Math.max(1, Math.trunc(Number(route.url.searchParams.get("p"))) || 1))
@@ -48,6 +54,7 @@
   let error = $state("");
   let notice = $state("");
   let saving = $state(false);
+  let confirmation: ConfirmAction;
   let returnTo: { top: number; id?: string } | undefined;
 
   function filterBy(key: string, value: string) {
@@ -75,29 +82,28 @@
     return () => cancelAnimationFrame(frame);
   });
   async function saveAndContinue(id: string | null) {
-    const previous = selectedId;
-    await list.refresh();
-    if (id && selectedId === previous) {
-      await changeQuery("attempt", id);
+    void list.refresh();
+    if (id) {
+      await changeQuery("attempt", id, false);
       await tick();
       window.scrollTo(0, 0);
     }
   }
   async function select(student: string, attempt: Attempt) {
+    if (saving || !attempt.grade) return;
     if (
-      saving ||
-      !attempt.grade ||
-      !confirm(
-        "Зачесть попытку №" +
-          attempt.attemptNumber +
-          " (" +
-          points(attempt.grade) +
-          ") для " +
-          names.name(student) +
-          "?"
-      )
+      !(await confirmation.ask({
+        title: "Заменить итоговый результат?",
+        message: names.name(student) + " · Попытка №" + attempt.attemptNumber + " · " + points(attempt.grade),
+        accept: "Зачесть попытку"
+      }))
     )
       return;
+    const latest = people.find((p) => p.studentId === student)?.attempts.find((a) => a.attemptId === attempt.attemptId);
+    if (!latest?.grade || latest.grade.version !== attempt.grade.version) {
+      error = "Баллы изменились. Проверьте обновлённый результат перед выбором.";
+      return;
+    }
     saving = true;
     error = "";
     notice = "";
@@ -115,6 +121,7 @@
   }
 </script>
 
+<ConfirmAction bind:this={confirmation} />
 <section class="desk stack">
   {#if list.error}
     <div role="alert" class="line error">
@@ -134,6 +141,7 @@
         {token}
         attemptId={selectedId}
         {queue}
+        {attempts}
         bind:studentId={activeStudent}
         name={names.name(activeStudent)}
         saved={saveAndContinue}

@@ -236,6 +236,7 @@ public sealed class ContentTests
             await using var tx = await connection.BeginTransactionAsync(ct);
             var payload = (await Outbox.ReadPending(connection, tx, ct)).Single().Payload;
             var request = (TestPublicationRequested)EventEnvelope.Parse(payload).Body;
+            await Assert.That(request.DraftCreatedAt).IsNotNull();
             var store = services.GetRequiredService<ITestPublicationStore>();
             await Assert.That(await store.Apply(connection, tx, request, ct) is Ok).IsTrue();
             await Assert.That(await store.Apply(connection, tx, request, ct) is Ok).IsTrue();
@@ -253,6 +254,25 @@ public sealed class ContentTests
             await Assert.That(invalid is Err { Details.Count: 2 }).IsTrue();
             var item = (await tests.SearchBank("print(42)", 0, 10, ct)).Single();
             await Assert.That(AppJson.Write(item.Question.ContentItems)).IsEqualTo(AppJson.Write(test.Questions![0].ContentItems));
+            await Assert.That(item.Question.BankSource).IsEqualTo(new BankSource(published.TestId.Value, item.Question.QuestionId));
+            await Assert.That(published is { FirstQuestionCount: 1, FirstBankCount: 0 }).IsTrue();
+            var imported = item.Question with { QuestionId = Guid.NewGuid(), Category = "Отредактирован" };
+            var invalidSource = imported with { QuestionId = Guid.NewGuid(), BankSource = new(Guid.NewGuid(), Guid.NewGuid()) };
+            var reused = test with {
+                Questions = [imported, invalidSource, test.Questions![0]],
+                Structure = [new(Guid.NewGuid(), SlotKind.Fixed, [imported.QuestionId])]
+            };
+            await using (var nextTx = await connection.BeginTransactionAsync(ct)) {
+                var second = request with { PublicationId = Guid.NewGuid(), DraftTestId = copy, Content = reused };
+                await Assert.That(await store.Apply(connection, nextTx, second, ct) is Ok).IsTrue();
+                var created = (TestCreated)EventEnvelope.Parse((await Outbox.ReadPending(connection, nextTx, ct)).Last().Payload).Body;
+                await Assert.That(created is { FirstQuestionCount: 3, FirstBankCount: 1 }).IsTrue();
+                var again = second with { PublicationId = Guid.NewGuid(), DraftRevision = 3 };
+                await Assert.That(await store.Apply(connection, nextTx, again, ct) is Ok).IsTrue();
+                var repeat = (TestCreated)EventEnvelope.Parse((await Outbox.ReadPending(connection, nextTx, ct)).Last().Payload).Body;
+                await Assert.That(repeat is { FirstQuestionCount: null, FirstBankCount: null }).IsTrue();
+                await nextTx.CommitAsync(ct);
+            }
             var variant = Value(await tests.Variants(published.TestId, Guid.NewGuid(), 1, ct)).Variants.Single();
             await Assert.That(AppJson.Write(variant.Questions.Single().ContentItems)).IsEqualTo(AppJson.Write(item.Question.ContentItems));
         }

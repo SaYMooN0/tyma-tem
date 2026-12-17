@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { clearExpiredEdits } from "$lib/ts/recovery";
   import { navigating, page } from "$app/state";
   import type { LayoutProps } from "./$types";
   import sprites from "$lib/icons/ui-icons.svg?raw";
@@ -6,10 +8,25 @@
   import { Toaster } from "svelte-sonner";
   import "../app.css";
   let { children, data }: LayoutProps = $props();
+  onMount(clearExpiredEdits);
+  const titles: Record<string, string> = {
+    "/tests": "Мои тесты",
+    "/tests/[testId]": "Опубликованный тест",
+    "/drafts": "Черновики",
+    "/drafts/new": "Новый тест",
+    "/catalog": "Каталог",
+    "/sessions": "Сессии",
+    "/assignments": "Мои сессии",
+    "/history": "Результаты",
+    "/archive": "Архив"
+  };
+  const title = $derived(titles[page.route.id ?? ""]);
   const live = $derived(page.route.id === "/sessions/[sessionId]");
 </script>
 
-<svelte:head><title>Платформа тестирования · tthack</title></svelte:head>
+<svelte:head>
+  {#if title}<title>{title} · tthack</title>{/if}
+</svelte:head>
 <Toaster
   position="bottom-right"
   duration={3500}

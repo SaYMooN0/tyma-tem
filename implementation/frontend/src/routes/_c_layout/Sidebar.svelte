@@ -9,6 +9,7 @@
     ArrowDown01Icon,
     Add01Icon,
     ArchiveIcon,
+    MetricsIcon,
     Clock01Icon,
     SessionsIcon,
     TestsIcon,
@@ -34,7 +35,8 @@
           { href: "/tests", name: "Мои тесты", icon: TestsIcon },
           { href: "/drafts", name: "Черновики", icon: DraftsIcon },
           { href: "/catalog", name: "Каталог", icon: CatalogIcon },
-          { href: "/archive", name: "Архив", icon: ArchiveIcon }
+          { href: "/archive", name: "Архив", icon: ArchiveIcon },
+          { href: "/metrics", name: "Метрики", icon: MetricsIcon }
         ]
       : [{ href: "/history", name: "Результаты", icon: Clock01Icon }])
   ]);
@@ -152,6 +154,11 @@
     height: 2.5rem;
     padding: 0 0.75rem;
     border-radius: var(--radius);
+  }
+  nav a[aria-current] {
+    color: var(--primary);
+    background: var(--primary-tint);
+    font-weight: 600;
   }
   nav a:hover {
     background: var(--nav-hover);

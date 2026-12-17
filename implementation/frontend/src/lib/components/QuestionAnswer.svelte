@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { page } from "$app/state";
+  import { recovery } from "$lib/ts/recovery";
+  import { getContext, untrack } from "svelte";
+  import { protectedContent, rotateQuestion } from "./session/protection";
+  const protectedNow = getContext<(() => boolean) | undefined>(protectedContent);
   import { sameAnswer } from "../answers";
   import type { Answer } from "../ts/backend/questions";
   import type { DeliveredQuestion } from "../ts/backend/test-taking";
@@ -18,6 +22,7 @@
     token: string;
     inline?: boolean;
     managed?: boolean;
+    saveFailed?: boolean;
     question: DeliveredQuestion;
     allowAnswerEditing: boolean;
     locked: boolean;
@@ -28,6 +33,7 @@
     token,
     inline = false,
     managed = false,
+    saveFailed = false,
     question,
     allowAnswerEditing,
     locked,
@@ -36,13 +42,18 @@
     dirty = $bindable(false)
   }: Props = $props();
   const view = $derived(question.answerPresentation);
-  const key = untrack(() => "tthack.answer." + attemptId + "." + question.questionId);
+  const backup = untrack(() =>
+    recovery<{ answer: Answer; before: Answer | null }>(
+      page.data.account?.user.userId,
+      "answer." + attemptId + "." + question.questionId
+    )
+  );
   function draft() {
     if (!attemptId || (!allowAnswerEditing && question.answer != null)) return;
-    try {
-      const raw: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
-      if (validAnswer(view, raw, true)) return raw;
-    } catch {}
+    const saved = backup.read();
+    if (!saved || !validAnswer(view, saved.answer, true)) return;
+    // Do not automatically submit a stale draft over an answer accepted in another window.
+    if (saved.before == null ? question.answer == null : sameAnswer(saved.before, question.answer)) return saved.answer;
   }
   const restored = untrack(draft);
   let value = $state<Answer>(untrack(() => restored ?? question.answer ?? emptyAnswer(view)));
@@ -63,13 +74,7 @@
     dirty = differs && touched;
     pendingAnswer = complete ? $state.snapshot(value) : undefined;
     if (!attemptId) return;
-    try {
-      if (touched && differs) sessionStorage.setItem(key, JSON.stringify(value));
-      else sessionStorage.removeItem(key);
-      storageError = false;
-    } catch {
-      storageError = true;
-    }
+    storageError = !backup.write(touched && differs ? { answer: value, before: answer ?? null } : undefined);
   });
   function change(next: Answer) {
     if (disabled) return;
@@ -94,7 +99,7 @@
 </script>
 
 <form id={managed ? "managed-answer" : undefined} class="stack" onsubmit={submit} aria-busy={saving}>
-  <fieldset class="stack" {disabled} aria-label="Ответ">
+  <fieldset class="stack" {disabled} aria-label="Ответ" use:rotateQuestion={protectedNow?.() ?? false}>
     {#if view.kind === "FreeInput"}
       <label>
         <span class="spread">Ваш ответ <small>{text.length} / 4000</small></span>
@@ -149,13 +154,14 @@
   {#if !inline && (!managed || dirty)}
     <div class="line actions">
       {#if !managed}<button class:primary={!attemptId} disabled={disabled || !complete || !differs}>
-          {saving ? "Сохраняем…" : "Сохранить ответ"}
+          {saving ? "Сохраняем…" : saveFailed ? "Повторить сохранение" : "Сохранить ответ"}
         </button>{/if}
       {#if dirty}<button type="button" class="cancel" {disabled} onclick={revert}>Отменить изменения</button>{/if}
       <small role="status" class:saved={!differs}>
         {#if !differs}<Icon data={Tick02Icon} />Ответ сохранён
         {:else if !saving}
           {#if touched && !complete}Ответ не закончен
+          {:else if saveFailed}<span class="field-error">Ответ не отправлен. Повторите сохранение.</span>
           {:else if managed}Сохраните ответ до смены вопроса
           {:else if touched}Ответ сохранится при переходе
           {:else if view.kind === "Ordering"}Если порядок верный, сохраните его{/if}

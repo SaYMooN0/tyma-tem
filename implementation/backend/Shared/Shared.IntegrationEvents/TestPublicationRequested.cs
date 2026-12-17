@@ -9,5 +9,6 @@ public sealed record TestPublicationRequested(
     DraftTestId DraftTestId,
     int DraftRevision,
     Guid AuthorId,
-    TestContent Content
+    TestContent Content,
+    DateTimeOffset? DraftCreatedAt = null
 ) : IntegrationEvent;

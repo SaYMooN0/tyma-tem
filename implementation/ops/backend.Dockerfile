@@ -14,5 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf 
 WORKDIR /app
 COPY --from=build /service/ ./
 COPY ops/start-service.sh /app/start-service.sh
+ARG VCS_REF=local
+LABEL org.opencontainers.image.revision=$VCS_REF
 USER $APP_UID
 ENTRYPOINT ["/bin/sh", "/app/start-service.sh"]

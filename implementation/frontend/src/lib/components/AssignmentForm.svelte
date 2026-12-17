@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { page } from "$app/state";
+  import { recovery } from "$lib/ts/recovery";
   import { onMount, tick, untrack } from "svelte";
   import { goto, beforeNavigate } from "$app/navigation";
   import { toast } from "svelte-sonner";
@@ -75,6 +77,49 @@
   );
   const baseline = untrack(() => snapshot);
   const changed = $derived(snapshot !== baseline);
+  const fields = $derived({
+    testId,
+    custom,
+    groupIds,
+    studentIds,
+    start,
+    end,
+    unlimited,
+    attempts,
+    monitoringEnabled,
+    obfuscationEnabled,
+    blockSuspiciousActions
+  });
+  const backup = untrack(() =>
+    recovery<{ revision?: number; value: typeof fields }>(
+      page.data.account?.user.userId,
+      "assignment." + (initial?.sessionId ?? "new." + initialId)
+    )
+  );
+  let storageError = $state(false);
+  let recovered = $state(false);
+  const local = untrack(() => backup.read());
+  let stale = $state(!!local && !untrack(() => closed) && initial?.revision !== local.revision);
+  function restore() {
+    if (!local?.value || closed) return;
+    const value = local.value;
+    if (!Array.isArray(value.groupIds) || !Array.isArray(value.studentIds) || !value.start || !value.end) return;
+    if (!initial) testId = value.testId;
+    ({ custom, groupIds, studentIds, end } = value);
+    if (!locked)
+      ({ start, unlimited, attempts, monitoringEnabled, obfuscationEnabled, blockSuspiciousActions } = value);
+    recovered = true;
+    stale = false;
+  }
+  untrack(() => {
+    if (!stale) restore();
+  });
+  $effect(() => {
+    if (stale) return;
+    storageError = !backup.write(
+      !saved && changed && !closed ? { revision: initial?.revision, value: fields } : undefined
+    );
+  });
   $effect(() => {
     // Сбросить прошлую ошибку и при смене настроек кнопками или переключателями.
     void snapshot;
@@ -121,9 +166,10 @@
   let leave: ConfirmAction;
   let leaving = false;
   beforeNavigate((nav) => {
+    if (nav.willUnload || !nav.to) return;
     if (saved || leaving || (!changed && !saving)) return;
     nav.cancel();
-    if (nav.willUnload || saving || !nav.to) return;
+    if (saving) return;
     const url = nav.to.url;
     void leave
       .ask({
@@ -136,6 +182,7 @@
       })
       .then(async (ok) => {
         if (!ok) return;
+        backup.write(undefined);
         leaving = true;
         if (nav.type === "popstate") history.go(nav.delta);
         else {
@@ -159,7 +206,7 @@
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (saving || closed) return;
+    if (saving || closed || stale) return;
     tried = true;
     message = "";
     if (!selected) return invalid("Выберите опубликованный тест.", "#test-search");
@@ -201,6 +248,7 @@
         return;
       }
       saved = true;
+      backup.write(undefined);
       toast.success(initial ? "Назначение сохранено" : "Тест назначен");
       await goto(
         "/sessions/" + result.sessionId + "?from=" + encodeURIComponent(backTo("/sessions", "/tests", "/catalog")),
@@ -216,8 +264,19 @@
 <svelte:head><title>{initial ? "Изменить назначение" : "Назначить тест"} · tthack</title></svelte:head>
 <form bind:this={form} onsubmit={submit} novalidate>
   <h1>{initial ? "Изменить назначение" : "Назначение теста"}</h1>
+  {#if stale}
+    <div class="notice line" role="status">
+      Сессия изменилась после последней правки на этом устройстве.
+      <button type="button" onclick={restore}>Восстановить черновик</button>
+      <button type="button" onclick={() => (stale = false)}>Оставить данные сервера</button>
+    </div>
+  {:else if storageError && changed}
+    <p class="field-error" role="alert">Черновик недоступен. Сохраните изменения до выхода.</p>
+  {:else if recovered && changed}
+    <p class="notice" role="status">Восстановлены настройки с этого устройства. Проверьте их перед сохранением.</p>
+  {/if}
   {#if description}<p class="notice">{description}</p>{/if}
-  <fieldset class="identity" disabled={saving || closed} aria-label="Тест и название сессии">
+  <fieldset class="identity" disabled={saving || closed || stale} aria-label="Тест и название сессии">
     <div>
       {#if initial}
         <div class="fixed"><span>Тест</span><strong>{selected?.name ?? initial.testName}</strong></div>
@@ -253,7 +312,7 @@
     {/if}
   </fieldset>
   <div class="columns">
-    <fieldset class="settings" disabled={saving || closed} aria-label="Настройки сессии">
+    <fieldset class="settings" disabled={saving || closed || stale} aria-label="Настройки сессии">
       <Period bind:start bind:end {locked} error={tried && periodError ? periodError.message : undefined} />
       <section>
         <h2>Условия прохождения</h2>
@@ -324,7 +383,14 @@
       </section>
     </fieldset>
     <div class="people">
-      <Participants {token} bind:groupIds bind:studentIds bind:total bind:individualCount disabled={saving || closed} />
+      <Participants
+        {token}
+        bind:groupIds
+        bind:studentIds
+        bind:total
+        bind:individualCount
+        disabled={saving || closed || stale}
+      />
     </div>
   </div>
   <footer>
@@ -340,7 +406,7 @@
         <button
           class="primary"
           type="submit"
-          disabled={saving || !tests.length || (initial && !changed)}
+          disabled={saving || stale || !tests.length || (initial && !changed)}
           aria-busy={saving}>{saving ? "Сохраняем…" : initial ? "Сохранить изменения" : "Назначить тест"}</button
         >
       {/if}

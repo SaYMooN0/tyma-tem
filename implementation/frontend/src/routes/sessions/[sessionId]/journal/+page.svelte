@@ -11,6 +11,8 @@
   });
 </script>
 
+<svelte:head><title>Журнал · {data.session.name} · tthack</title></svelte:head>
+
 <section class="stack">
   <h1>{data.session.name}</h1>
   {#if id}<div class="line">
@@ -19,6 +21,7 @@
   {#key id}<Journal
       showReview
       monitoring={data.session.monitoringEnabled}
+      catalog={data.catalog}
       token={data.account.token}
       sessionId={data.session.sessionId}
       attemptId={id}

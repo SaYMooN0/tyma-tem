@@ -16,6 +16,7 @@
     synchronizing,
     syncFailure,
     check,
+    fillStructure,
     assign,
     fix
   }: {
@@ -25,6 +26,7 @@
     synchronizing: boolean;
     syncFailure?: { error: string; issues: Issue[] };
     check: () => Promise<void>;
+    fillStructure: () => void;
     assign: (id: string) => void;
     fix: (block: Block) => void;
   } = $props();
@@ -87,7 +89,12 @@
       <p>Проверьте статус, чтобы узнать, готова ли версия.</p>
     {:else if status.stateName === "blocked"}
       <h3>Публикация недоступна</h3>
-      <p>Исправьте {issueCount(count)}. При открытии вкладки «Публикация» тест проверится автоматически.</p>
+      {#if !content.structure.length && content.questions.length && !syncFailure}
+        <p>Вопросы есть в черновике, но ещё не включены в вариант. Для случайного выбора откройте «Структуру».</p>
+        <button onclick={fillStructure}>Добавить все вопросы по порядку</button>
+      {:else}
+        <p>Исправьте {issueCount(count)}. При открытии вкладки «Публикация» тест проверится автоматически.</p>
+      {/if}
     {:else if status.stateName === "ready" && !status.error}
       <h3 class="ready"><Icon data={CheckmarkCircle02Icon} size={24} />Тест готов к публикации</h3>
       <p>В предпросмотре можно пройти тест от лица студента. Пробная попытка не попадёт в ведомость.</p>

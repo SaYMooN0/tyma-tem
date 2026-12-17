@@ -11,7 +11,23 @@ namespace SessionsService.Application;
 
 internal static class SessionEndpoints
 {
+    private sealed record Comparison(bool Pilot, decimal? BaselineMinutes);
+
     internal static void MapSessions(this WebApplication app) {
+        var metrics = app.MapGroup("/metrics").RequireAuthorization("Teacher");
+        metrics.MapGet("", async (HttpContext http, ISessions store, CancellationToken ct) =>
+            http.GetUserCtx() is TeacherUserCtx teacher
+                ? ApiSuccess.Items(await store.TestMetrics(teacher.UserId, ct))
+                : TeacherRequired());
+        metrics.MapPut("/{testId:guid}", async (Guid testId, Comparison input, HttpContext http, ISessions store,
+            CancellationToken ct) => {
+            if (http.GetUserCtx() is not TeacherUserCtx teacher) return TeacherRequired();
+            if (input.BaselineMinutes is <= 0 or > 525600)
+                return ApiError.Result(Err.Field("invalid_minutes", "baselineMinutes", "Введите время от 0 до 525600 минут, исключая ноль."));
+            return await store.SetTestMetric(teacher.UserId, testId, input.Pilot, input.BaselineMinutes, ct)
+                ? ApiSuccess.Ok(input)
+                : ApiError.Result(new Err(ErrKind.NotFound, "test_not_found", "Замер не найден."));
+        });
         app.MapGet("/internal/tests/{testId:guid}/has-open-sessions", async (Guid testId, HttpContext http,
             IConfiguration config, ISessions store, CancellationToken ct) => {
                 if (!http.HasInternalAccess(config)) return Results.Forbid();

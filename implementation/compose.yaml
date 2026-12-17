@@ -124,6 +124,8 @@ services:
     build:
       context: .
       dockerfile: ops/backend.Dockerfile
+      args:
+        VCS_REF: ${TTHACK_REVISION:-local}
     command: [IdentityService]
     networks:
       default:
@@ -201,7 +203,10 @@ services:
     command: [ResultsService]
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VCS_REF: ${TTHACK_REVISION:-local}
     init: true
     ports:
       - "127.0.0.1:${PLATFORM_PORT:-3000}:3000"

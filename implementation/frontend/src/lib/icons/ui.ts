@@ -11,6 +11,7 @@ export const ProfileArrowsIcon: string = "ui-profile-arrows-icon";
 export const SessionsIcon: string = "ui-sessions-icon";
 export const DraftsIcon: string = "ui-drafts-icon";
 export const CatalogIcon: string = "ui-catalog-icon";
+export const MetricsIcon = "ui-metrics-icon";
 export const TestsIcon: string = "ui-tests-icon";
 export const ArrowLeft02Icon: string = "ui-arrow-left02-icon";
 export const ArrowRight02Icon: string = "ui-arrow-right02-icon";

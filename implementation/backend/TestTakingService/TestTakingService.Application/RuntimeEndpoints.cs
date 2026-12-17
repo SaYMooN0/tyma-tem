@@ -20,7 +20,20 @@ internal static class RuntimeEndpoints
     private sealed record AcceptAnswers(bool? Accepting);
     private sealed record AdmissionRequest(string? Code, Guid? SessionId);
 
+    private sealed record PilotChoice(bool Pilot);
+
     internal static void MapRuntime(this WebApplication app) {
+        var metrics = app.MapGroup("/metrics").RequireAuthorization("Teacher");
+        metrics.MapGet("", async (HttpContext http, IRuntimeQueries source, CancellationToken ct) =>
+            http.GetUserCtx() is TeacherUserCtx teacher
+                ? ApiSuccess.Items(await source.SubmissionMetrics(teacher.UserId, ct))
+                : ApiError.Result(RuntimeErrors.AdmissionRequired));
+        metrics.MapPut("/{sessionId:guid}", async (Guid sessionId, PilotChoice input, HttpContext http,
+            IRuntimeQueries source, CancellationToken ct) =>
+            http.GetUserCtx() is TeacherUserCtx teacher &&
+                await source.SetSubmissionPilot(teacher.UserId, sessionId, input.Pilot, ct)
+            ? ApiSuccess.Ok(input)
+            : ApiError.Result(RuntimeErrors.NotFound));
         app.MapGet("/session-activity", async (Guid? testId, HttpContext http, IRuntimeQueries source, CancellationToken ct) =>
             http.GetUserCtx() is TeacherUserCtx teacher
                 ? ApiSuccess.Items(await source.Activity(teacher.UserId, testId, ct))

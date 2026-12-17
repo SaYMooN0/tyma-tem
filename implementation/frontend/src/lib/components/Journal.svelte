@@ -1,7 +1,11 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, tick } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
+  import Dialog from "./Dialog.svelte";
+  import SignalChart from "./SignalChart.svelte";
+  import { distribution, matchesLog, type CatalogQuestion, type LogMode } from "$lib/monitoring/signals";
+  import type { EventKind } from "$lib/monitoring/events";
   import { JournalState } from "$lib/monitoring/journal.svelte";
   import { actions, actionTypes, explanation } from "$lib/monitoring/event-presentation";
   import { overview, timeline, type Entry } from "$lib/monitoring/timeline";
@@ -9,7 +13,7 @@
   import { rosterNames } from "./session/roster-directory.svelte";
   import { matchesPerson } from "./grading/sheet";
   import Icon from "./Icon.svelte";
-  import { FilterIcon, Sorting01Icon, ArrowRight02Icon } from "$lib/icons/ui";
+  import { Sorting01Icon, ArrowRight02Icon } from "$lib/icons/ui";
   import PageControls from "./PageControls.svelte";
   import PresenceTimeline from "./PresenceTimeline.svelte";
 
@@ -19,6 +23,7 @@
     attemptId,
     showReview = false,
     questions = [],
+    catalog = [],
     monitoring = true
   }: {
     token: string;
@@ -26,11 +31,16 @@
     attemptId?: string;
     showReview?: boolean;
     questions?: string[];
+    catalog?: CatalogQuestion[];
     monitoring?: boolean;
   } = $props();
   const journal = $derived(new JournalState(token, sessionId, attemptId));
   $effect(() => journal.start(monitoring));
-  const entries = $derived(timeline(journal.steps.items ?? [], journal.events.items ?? [], questions));
+  const latest = $derived(timeline(journal.steps.items ?? [], journal.events.items ?? [], questions));
+  // Пока преподаватель читает события, входящие записи не смещают строки и страницы.
+  let snapshot = $state.raw<Entry[]>();
+  const entries = $derived(snapshot ?? latest);
+  const pending = $derived(latest.length - entries.length);
   const log = $derived(journal.log);
   const loaded = $derived(journal.steps.items !== undefined);
   const people = $derived(overview(entries, journal.roster.items ?? []));
@@ -68,23 +78,63 @@
   const requestedPage = Number(initial.get("journalPage"));
   let pageNumber = $state(!detailed && Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1);
   let returnEvent = $state(detailed ? null : initial.get("journalEvent"));
-  let picker: HTMLDetailsElement;
+  let dialog: Dialog;
+  let rows = $state<HTMLOListElement>();
+  let chosen = $state(initial.get("question") ?? "");
+  let ranked = $state(initial.get("chart") === "rank");
+  const initialMode = initial.get("journalLog");
+  let mode = $state<LogMode | null>(
+    detailed
+      ? null
+      : initialMode === "question" || initialMode === "signals" || initialMode === "flow"
+        ? initialMode
+        : initialMode === "all" ||
+            initial.has("journalEvent") ||
+            initial.has("search") ||
+            initial.has("event") ||
+            requestedPage > 1
+          ? "all"
+          : null
+  );
+  let personId = $state(detailed ? "" : (initial.get("journalStudent") ?? ""));
+  const ready = $derived(loaded && (!monitoring || !!journal.events.items || !!journal.events.error));
+  const comparison = $derived(questions.length ? questions.map((id) => ({ id, title: "" })) : catalog);
+  const included = $derived(
+    entries.filter(
+      (entry) => audience.has(entry.studentId) && (!range || (entry.time >= range.from && entry.time <= range.to))
+    )
+  );
+  const chart = $derived(distribution(included, comparison));
+  const activeQuestion = $derived(chart.byId.get(chosen));
+  $effect(() => {
+    if (mode && ready && !snapshot) {
+      snapshot = latest;
+      dialog.open();
+    }
+  });
   let selectionQuery = $state("");
-  const choices = $derived(students.filter((p) => matchesPerson(selectionQuery, p.name, p.group)));
+  const choices = $derived(
+    students.filter((p) => (!group || p.group === group) && matchesPerson(selectionQuery, p.name, p.group))
+  );
   const filtered = $derived.by(() => {
+    const byNumber = /^событие\s*№?\s*(\d+)$/iu.exec(query.trim());
     const words = query.trim().toLocaleLowerCase("ru").split(/\s+/);
-    return entries.filter((entry) => {
-      if (!audience.has(entry.studentId)) return false;
-      if (range && (entry.time < range.from || entry.time > range.to)) return false;
+    return included.filter((entry) => {
+      if (!matchesLog(entry, mode ?? "all", chosen, personId)) return false;
       if (!words[0]) return true;
       const signal = entry.signal;
+      if (byNumber) return signal?.sequence === Number(byNumber[1]);
       const text = [
+        signal && "Событие №" + signal.sequence,
+        signal && "Вкладка " + signal.pageInstanceId.slice(0, 8),
         names.name(entry.studentId),
         names.directory.users.get(entry.studentId)?.groupId,
         actions[entry.kind].label,
         entry.position != null ? "Вопрос " + (entry.position + 1) : "",
         signal ? explanation(signal) : "",
-        signal?.questionId,
+        entry.questionId,
+        entry.questionId && chart.byId.get(entry.questionId)?.title,
+        entry.questionId && "Вопрос " + (chart.byId.get(entry.questionId)?.number ?? ""),
         signal?.type === "text_pasted" ? signal.payload.text : ""
       ]
         .join(" ")
@@ -102,11 +152,13 @@
   const pages = $derived(Math.ceil(events.length / pageSize));
   const current = $derived(Math.min(pageNumber, Math.max(1, pages)));
   const visible = $derived(
-    asc
-      ? events.slice((current - 1) * pageSize, current * pageSize)
-      : events
-          .slice(Math.max(0, events.length - current * pageSize), events.length - (current - 1) * pageSize)
-          .reverse()
+    !mode
+      ? []
+      : asc
+        ? events.slice((current - 1) * pageSize, current * pageSize)
+        : events
+            .slice(Math.max(0, events.length - current * pageSize), events.length - (current - 1) * pageSize)
+            .reverse()
   );
   const subject = $derived(students[0]);
   const number = $derived(attemptId ? subject?.attempts.get(attemptId) : null);
@@ -134,16 +186,59 @@
       link?.scrollIntoView({ block: "center" });
     });
   });
+  function updateParams(values: Record<string, string | null>) {
+    if (attemptId) return;
+    const url = new URL(view.href);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    if (url.href !== view.href) void goto(url, { shallow: true, replace: true, reset: false });
+  }
   function filter(key: string, value: string | null, next = 1) {
     pageNumber = next;
     returnEvent = null;
-    if (attemptId) return;
-    const url = new URL(view.href);
-    url.searchParams.delete("journalEvent");
-    url.searchParams.delete("journalPage");
-    if (value) url.searchParams.set(key, value);
-    else url.searchParams.delete(key);
-    if (url.href !== view.href) void goto(url, { shallow: true, replace: true, reset: false });
+    updateParams({ journalEvent: null, journalPage: null, [key]: value });
+    if (mode && rows) rows.scrollTop = 0;
+  }
+  function show(next: LogMode | null, question = chosen, student = "", kind: EventKind | "" = "") {
+    chosen = question;
+    personId = student;
+    type = kind;
+    query = "";
+    pageNumber = 1;
+    returnEvent = null;
+    mode = next;
+    if (!next) snapshot = undefined;
+    updateParams({
+      journalLog: mode,
+      question,
+      journalStudent: student,
+      search: null,
+      event: kind,
+      journalPage: null,
+      journalEvent: null
+    });
+    if (rows) rows.scrollTop = 0;
+  }
+  async function refreshLog() {
+    if (!pending || !rows) return;
+    const top = rows.getBoundingClientRect().top;
+    const anchor = [...rows.children].findIndex((row) => row.getBoundingClientRect().bottom > top);
+    const entry = visible[anchor];
+    const offset = rows.children[anchor]?.getBoundingClientRect().top ?? top;
+    snapshot = latest;
+    if (!entry) return;
+    const key = eventKey(entry);
+    const index = events.findIndex((item) => eventKey(item) === key);
+    if (index < 0) return;
+    const next = 1 + Math.floor((asc ? index : events.length - 1 - index) / pageSize);
+    pageNumber = next;
+    updateParams({ journalPage: next > 1 ? String(next) : null });
+    await tick();
+    if (!rows) return;
+    const row = rows.children[visible.findIndex((item) => eventKey(item) === key)];
+    if (row) rows.scrollTop += row.getBoundingClientRect().top - offset;
   }
   function toggle(id: string) {
     const ids = new Set(selected);
@@ -185,7 +280,7 @@
           {#each groups as id}<option value={id}>{id}</option>{/each}
         </select>
         <details class="choose">
-          <summary>{selected.size ? "Выбрано · " + selected.size : "Все студенты · " + students.length}</summary>
+          <summary>{selected.size ? "Выбрано · " + selected.size : "Все студенты · " + scoped.length}</summary>
           <div class="options">
             <input
               type="search"
@@ -232,7 +327,10 @@
       <span>Студентов <strong>{scoped.length}</strong></span>
       <span>Попыток <strong>{scoped.reduce((n, p) => n + p.attempts.size, 0)}</strong></span>
       <span>Сдано <strong>{scoped.reduce((n, p) => n + p.submitted, 0)}</strong></span>
-      <span>Сигналов <strong>{scoped.reduce((n, p) => n + p.signals, 0)}</strong></span>
+      {#if monitoring && journal.events.items}
+        <span>Сигналов <strong>{chart.total}</strong></span>
+        <span>Студентов с сигналами <strong>{chart.people}</strong></span>
+      {/if}
     </div>
     {#if selected.size}
       <div class="line">
@@ -259,116 +357,179 @@
   {:else if attemptId && loaded && !entries.length}
     <p class="quiet">В этой сессии нет данных о попытке.</p>
   {/if}
-  <p class="quiet">
-    {monitoring
-      ? "Сигналы браузера дают контекст. Они не доказывают нарушение и не влияют на балл."
-      : "Сбор сигналов браузера отключён для этой сессии."}
-  </p>
-  <div class="controls">
-    <input
-      type="search"
-      aria-label="Поиск по журналу"
-      placeholder={attemptId ? "Вопрос, действие, текст" : "Студент, действие, текст"}
-      value={query}
-      oninput={(event) => {
-        query = event.currentTarget.value;
-        filter("search", query);
-      }}
-    />
-    <details class="choose" bind:this={picker}>
-      <summary
-        ><Icon data={type ? actions[type].icon : FilterIcon} />{type ? actions[type].label : "Все события"}</summary
-      >
-      <div class="options types" role="group" aria-label="Тип события">
-        <button
-          aria-pressed={!type}
-          onclick={() => {
-            type = "";
-            filter("event", null);
-            picker.open = false;
-          }}>Все события<strong>{filtered.length}</strong></button
-        >
-        {#each actionTypes as kind}
-          <button
-            aria-pressed={type === kind}
-            onclick={() => {
-              type = kind;
-              filter("event", kind);
-              picker.open = false;
-            }}
-          >
-            <Icon data={actions[kind].icon} />{actions[kind].label}<strong>{counts.get(kind) ?? 0}</strong>
-          </button>
-        {/each}
-      </div>
-    </details>
-    <button
-      class="sort"
-      onclick={() => {
-        asc = !asc;
-        filter("order", asc ? "asc" : null);
-      }}><Icon data={Sorting01Icon} />{asc ? "Сначала старые" : "Сначала новые"}</button
-    >
-  </div>
-  {#if !loaded && !journal.steps.error}<p role="status">Загружаем журнал…</p>{/if}
-  {#if loaded}
-    <div class="spread">
-      <small role="status">Событий · {events.length}</small>
-      <PageControls
-        page={current}
-        {pages}
-        label="Страницы журнала"
-        change={(n) => filter("journalPage", n > 1 ? String(n) : null, n)}
-      />
+  {#if !ready && !journal.steps.error}<p role="status">Загружаем журнал…</p>{/if}
+  {#if ready}
+    {#if monitoring}
+      {#if journal.events.items}
+        <SignalChart
+          data={chart}
+          {chosen}
+          {ranked}
+          select={(id) => {
+            chosen = id;
+            filter("question", id);
+          }}
+          changeView={(v) => {
+            ranked = v;
+            filter("chart", v ? "rank" : null);
+          }}
+          examine={(id, student, kind) => show("question", id, student, kind)}
+          name={names.name}
+          attemptOrder={!!questions.length}
+          single={!!attemptId}
+        />
+      {/if}
+      <p class="quiet">
+        Сигналы браузера не доказывают нарушение и не влияют на балл. Возврат в окно и на вкладку виден только в полном
+        журнале.
+      </p>
+    {:else}
+      <p class="quiet">Сбор сигналов браузера отключён для этой сессии.</p>
+    {/if}
+    <div class="line actions">
+      <button onclick={() => show("all")}>Все события · {included.length}</button>
+      {#if monitoring && journal.events.items}
+        <button onclick={() => show("signals")}>Сигналы браузера · {chart.total}</button>
+        <button onclick={() => show("flow")}>Ход теста · {included.filter((e) => !e.signal).length}</button>
+      {/if}
     </div>
   {/if}
-  <ol class="rows">
-    {#each visible as entry (entry.id)}
-      {@const info = actions[entry.kind]}
-      {@const signal = entry.signal}
-      {@const name = names.name(entry.studentId)}
-      <li class:single={!!attemptId}>
-        <time datetime={entry.at} title={date(entry.at)}
-          >{clock(entry.at)}<small>{new Date(entry.at).toLocaleDateString("ru-RU")}</small></time
-        >
-        <div class="entry" class:signal={!!signal} class:done={entry.kind === "Submitted"}>
-          <div class="symbol"><Icon data={info.icon} size={18} /></div>
+  <Dialog
+    bind:this={dialog}
+    framed
+    label={mode === "question"
+      ? "Сигналы вопроса " + (activeQuestion?.number ? "№" + activeQuestion.number : chosen.slice(0, 6))
+      : mode === "flow"
+        ? "Ход теста"
+        : mode === "signals"
+          ? "Сигналы браузера"
+          : "Все события"}
+    width="66rem"
+    onclose={() => show(null)}
+  >
+    {#if mode}
+      <div class="log stack">
+        {#if personId}
           <div>
-            <strong>{info.label}</strong>
-            {#if entry.position != null}<small> · Вопрос {entry.position + 1}</small>{/if}
-            {#if signal}
-              <details class="signal-info">
-                <summary>{explanation(signal)}</summary>
-                {#if signal.type === "text_pasted"}<pre>{signal.payload.text}</pre>{/if}
-                <small
-                  >Получено {date(signal.receivedAt)} · Вкладка {signal.pageInstanceId.slice(0, 8)} · Событие №{signal.sequence}</small
-                >
-              </details>
-            {/if}
-          </div>
-        </div>
-        {#if !attemptId}
-          <a
-            class="student"
-            id={"journal-" + entry.id}
-            href={attemptLink(entry.attemptId, entry)}
-            aria-label={"Открыть попытку №" + entry.attemptNumber + " · " + name}
-          >
-            <span
-              >{name}<small
-                >{names.directory.users.get(entry.studentId)?.groupId} · Попытка №{entry.attemptNumber ?? "—"}</small
-              ></span
+            <button
+              onclick={() => {
+                personId = "";
+                filter("journalStudent", null);
+              }}
+              aria-label="Снять фильтр по студенту">{names.name(personId)} ×</button
             >
-            <Icon data={ArrowRight02Icon} size={16} />
-          </a>
+          </div>
         {/if}
-      </li>
-    {:else}
-      {#if loaded}<li class="quiet">
-          {query || type || selected.size || group || range ? "Совпадений нет" : "Зафиксированных действий пока нет"}
-        </li>{/if}
-    {/each}
-  </ol>
+        <div class="controls">
+          <input
+            type="search"
+            aria-label="Поиск по журналу"
+            placeholder={attemptId ? "Вопрос, действие, текст" : "Студент, действие, текст"}
+            value={query}
+            oninput={(event) => {
+              query = event.currentTarget.value;
+              filter("search", query);
+            }}
+          />
+          <select
+            aria-label="Тип события"
+            value={type}
+            onchange={(e) => {
+              type = actionTypes.find((kind) => kind === e.currentTarget.value) ?? "";
+              filter("event", type);
+            }}
+          >
+            <option value="">Все типы · {filtered.length}</option>
+            {#each actionTypes as kind}
+              {#if counts.has(kind) || type === kind}
+                <option value={kind}>{actions[kind].label} · {counts.get(kind) ?? 0}</option>
+              {/if}
+            {/each}
+          </select>
+          <button
+            class="sort"
+            aria-label={asc ? "Сначала старые" : "Сначала новые"}
+            title={asc ? "Сначала старые" : "Сначала новые"}
+            onclick={() => {
+              asc = !asc;
+              filter("order", asc ? "asc" : null);
+            }}><Icon data={Sorting01Icon} /><span class="full">Сначала </span>{asc ? "старые" : "новые"}</button
+          >
+        </div>
+
+        {#if loaded}
+          <div class="spread page">
+            <div class="spread counts">
+              <small role="status">Событий · {events.length}</small>
+              <button class="updates" aria-disabled={!pending} onclick={refreshLog}
+                >{pending ? "Обновить · +" + pending : "Новых событий нет"}</button
+              >
+            </div>
+            <PageControls
+              page={current}
+              {pages}
+              label="Страницы журнала"
+              change={(n) => filter("journalPage", n > 1 ? String(n) : null, n)}
+            />
+          </div>
+        {/if}
+        <ol class="rows" bind:this={rows}>
+          {#each visible as entry (entry.id)}
+            {@const info = actions[entry.kind]}
+            {@const signal = entry.signal}
+            {@const name = names.name(entry.studentId)}
+            {@const q = entry.questionId ? chart.byId.get(entry.questionId) : undefined}
+            <li class:single={!!attemptId}>
+              <time datetime={entry.at} title={date(entry.at)}
+                >{clock(entry.at)}<small>{new Date(entry.at).toLocaleDateString("ru-RU")}</small></time
+              >
+              <div class="entry" class:signal={!!signal} class:done={entry.kind === "Submitted"}>
+                <div class="symbol"><Icon data={info.icon} size={18} /></div>
+                <div>
+                  <strong>{info.label}</strong>
+                  {#if q?.number}<small>
+                      · Вопрос №{q.number}{#if entry.position != null && !questions.length && q.number !== entry.position + 1}
+                        · позиция {entry.position + 1}{/if}</small
+                    >
+                  {:else if entry.position != null}<small> · Позиция {entry.position + 1}</small>
+                  {:else if entry.questionId}<small> · ID {entry.questionId.slice(0, 6)}</small>{/if}
+                  {#if signal}
+                    <details class="signal-info">
+                      <summary>{explanation(signal)} <small>· Событие №{signal.sequence}</small></summary>
+                      {#if signal.type === "text_pasted"}<pre>{signal.payload.text}</pre>{/if}
+                      <small>Получено {date(signal.receivedAt)} · Вкладка {signal.pageInstanceId.slice(0, 8)}</small>
+                    </details>
+                  {/if}
+                </div>
+              </div>
+              {#if !attemptId}
+                <a
+                  class="student"
+                  id={"journal-" + entry.id}
+                  href={attemptLink(entry.attemptId, entry)}
+                  aria-label={"Открыть попытку №" + entry.attemptNumber + " · " + name}
+                >
+                  <span
+                    >{name}<small
+                      >{names.directory.users.get(entry.studentId)?.groupId} · Попытка №{entry.attemptNumber ??
+                        "—"}</small
+                    ></span
+                  >
+                  <Icon data={ArrowRight02Icon} size={16} />
+                </a>
+              {/if}
+            </li>
+          {:else}
+            {#if loaded}<li class="quiet">
+                {query || type || selected.size || group || range
+                  ? "Совпадений нет"
+                  : "Зафиксированных действий пока нет"}
+              </li>{/if}
+          {/each}
+        </ol>
+      </div>
+    {/if}
+  </Dialog>
 </section>
 
 <style>
@@ -422,10 +583,6 @@
     font-size: 0.875rem;
     margin-bottom: 0;
   }
-  .choose > summary :global(svg) {
-    margin-right: 0.375rem;
-    vertical-align: middle;
-  }
   .choose[open] {
     flex-basis: 100%;
   }
@@ -443,8 +600,7 @@
   .scope:has(details[open]) {
     width: 100%;
   }
-  .people,
-  .types {
+  .people {
     max-height: min(45dvh, 22rem);
     overflow: auto;
     overscroll-behavior: contain;
@@ -466,23 +622,46 @@
   .person a {
     padding: 0.5rem;
   }
-  .types {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  .controls select {
+    width: min(37%, 20rem);
+    font-size: 0.875rem;
+    min-height: 2.625rem;
   }
-  .types button {
-    justify-content: start;
-    text-align: left;
-    border: none;
-    padding-inline: 0.5rem;
-    min-height: 2.5rem;
+  .page {
+    gap: 0.375rem;
   }
-  .types strong {
-    margin-left: auto;
+  .counts {
+    gap: 0.5rem;
   }
-  .types [aria-pressed="true"] {
-    background: var(--primary-tint);
+  .updates {
+    font-size: 0.8125rem;
+    padding: 0.25rem 0.375rem;
+  }
+  .sort {
+    gap: 0.25rem;
+  }
+  .log {
+    container-type: inline-size;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.625rem;
+  }
+  .actions {
+    gap: 0.5rem;
+  }
+  .updates[aria-disabled="true"] {
+    color: var(--muted);
+    border-color: transparent;
+    cursor: default;
+    background: transparent;
+    font-weight: 400;
   }
   .rows {
+    height: min(50dvh, 33rem);
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    overflow: auto;
+    padding-inline: 0.25rem;
+    overflow-anchor: none;
     border-top: 1px solid var(--border);
   }
   .rows li {
@@ -554,18 +733,20 @@
   }
   pre {
     white-space: pre-wrap;
+    max-height: 10rem;
+    overflow: auto;
     overflow-wrap: anywhere;
     background: var(--code-surface);
     padding: 0.75rem;
   }
   @container (width<41rem) {
-    .journal .rows li,
-    .journal .rows li.single {
+    .log .rows li,
+    .log .rows li.single {
       grid-template-columns: 4.875rem minmax(0, 1fr);
       align-items: start;
       gap: 0.375rem 0.5rem;
     }
-    .journal .rows li.quiet {
+    .log .rows li.quiet {
       display: block;
     }
     .student {
@@ -580,10 +761,7 @@
     .entry small {
       font-size: 0.8125rem;
     }
-    .symbol {
-      width: 1.75rem;
-      height: 1.75rem;
-    }
+
     time small {
       font-size: 0.75rem;
     }
@@ -591,13 +769,47 @@
       width: 100%;
     }
     .scope select,
-    .choose,
-    .sort {
+    .choose {
       flex: auto;
     }
     .controls input {
       flex-basis: 100%;
     }
+    .controls select {
+      flex: 1;
+      min-width: 0;
+    }
+    .controls .sort {
+      flex: none;
+    }
+    .controls .full {
+      display: none;
+    }
+    .counts {
+      width: 100%;
+    }
+    .page :global(nav) {
+      width: 100%;
+      gap: 0.375rem;
+      justify-content: space-between;
+      font-size: 0.8125rem;
+    }
+    .page :global(nav button) {
+      padding-inline: 0.5rem;
+    }
+    .stats span:nth-child(5) {
+      grid-column: 1/-1;
+    }
+    .rows {
+      height: min(48dvh, 30rem);
+    }
+    .log .entry {
+      display: block;
+    }
+    .log .symbol {
+      display: none;
+    }
+
     .stats {
       display: grid;
       grid-template-columns: 1fr 1fr;

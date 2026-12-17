@@ -20,7 +20,16 @@
   import SettingHint from "../SettingHint.svelte";
   import StructurePicker from "./StructurePicker.svelte";
 
-  import { assignedQuestions, groupsOf, moveGroup, positionLabel, settings, totalScore, type Slot } from "./structure";
+  import {
+    fixedSlots,
+    assignedQuestions,
+    groupsOf,
+    moveGroup,
+    positionLabel,
+    settings,
+    totalScore,
+    type Slot
+  } from "./structure";
   import { pointsLabel, questionLimit } from "./questions";
 
   let {
@@ -255,18 +264,7 @@
         <h3>Добавьте первое место</h3>
         <p>Закрепите конкретный вопрос или настройте случайный выбор одного или нескольких вопросов.</p>
         {#if content.questions.length}
-          <button
-            onclick={() =>
-              apply(
-                content.questions.map((q) => ({
-                  kind: "Fixed",
-                  slotId: crypto.randomUUID(),
-                  questionIds: [q.questionId]
-                })),
-                [],
-                ""
-              )}>Добавить все вопросы по порядку</button
-          >
+          <button onclick={() => apply(fixedSlots(content.questions), [], "")}>Добавить все вопросы по порядку</button>
         {/if}
       </li>
     {/each}

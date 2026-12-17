@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { recovery } from "$lib/ts/recovery";
   import { beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import { logout } from "$lib/ts/navigation";
@@ -8,18 +10,72 @@
   import CoverView from "./CoverView.svelte";
   import SavePanel from "./SavePanel.svelte";
   import SaveButton from "./SaveButton.svelte";
-  import { changeCount, labels, displayDuration, displayVisibility, type MainForm } from "./main-form";
+  import { isFile, changeCount, labels, displayDuration, displayVisibility, type MainForm } from "./main-form";
   import { navigationOptions } from "./modes";
   import type { MainEditor } from "./main-editor.svelte";
 
   let {
     changes,
+    draftId,
     token,
     save,
     focusError
-  }: { focusError: () => void; changes: MainEditor["changes"]; token: string; save: () => Promise<boolean> } = $props();
+  }: {
+    draftId: string;
+    focusError: () => void;
+    changes: MainEditor["changes"];
+    token: string;
+    save: () => Promise<boolean>;
+  } = $props();
   let reviewing = $state(false);
   let review: Dialog;
+
+  const backup = untrack(() =>
+    recovery<{ value: MainForm; keys: (keyof MainForm)[]; fileName?: string; unconfirmed: boolean }>(
+      page.data.account?.user.userId,
+      "main." + draftId
+    )
+  );
+  let missingCover = $state("");
+  let recovered = $state(false);
+  let storageError = $state(false);
+  untrack(() => {
+    const local = backup.read();
+    const form = local?.value;
+    if (
+      !form?.cover ||
+      !form.duration ||
+      !form.resultVisibility ||
+      !form.correctAnswersVisibility ||
+      typeof form.name !== "string"
+    )
+      return;
+    if (!Array.isArray(local?.keys)) return;
+    // Keep newer server values for every field the author did not edit here.
+    for (const key of local.keys) {
+      if (!Object.hasOwn(labels, key) || (key === "cover" && local.fileName)) continue;
+      Object.assign(changes.value, { [key]: form[key] });
+    }
+    changes.unconfirmed = local.unconfirmed;
+    missingCover = local.fileName ?? "";
+    recovered = changes.dirty;
+  });
+  $effect(() => {
+    const value = changes.value;
+    const file = isFile(value.cover) ? value.cover : undefined;
+    if (file) missingCover = "";
+    if (!changes.dirty) recovered = false;
+    storageError = !backup.write(
+      changes.dirty
+        ? {
+            value: file ? { ...value, cover: changes.saved.cover } : value,
+            keys: changes.keys,
+            fileName: file?.name,
+            unconfirmed: changes.unconfirmed
+          }
+        : undefined
+    );
+  });
 
   function openReview() {
     reviewing = true;
@@ -46,15 +102,6 @@
   });
   const summary = $derived(changes.keys.length ? changeCount(changes.keys.length) : "Сохранение не подтверждено");
 
-  $effect(() => {
-    if (!changes.dirty && !changes.saving) return;
-    function protect(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  });
   beforeNavigate((nav) => {
     if ((!changes.dirty && !changes.saving) || nav.willUnload || !nav.to) return;
     const url = nav.to.url;
@@ -99,6 +146,15 @@
 <svelte:window onkeydown={shortcut} />
 
 {#snippet failure()}
+  {#if storageError && changes.dirty}
+    <span class="field-error" role="alert">Черновик недоступен. Сохраните настройки до выхода.</span>
+  {:else if isFile(changes.value.cover)}
+    <small>Загрузите обложку кнопкой «Сохранить» до выхода.</small>
+  {:else if missingCover}
+    <small>Выберите обложку повторно · {missingCover}</small>
+  {:else if recovered}
+    <small>Восстановлены изменения с этого устройства</small>
+  {/if}
   {#if changes.error && changes.dirty}
     <p class="field-error" role="alert">{changes.error}</p>
   {/if}

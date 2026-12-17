@@ -187,6 +187,7 @@ trap 'exit 143' TERM
 
 log "Deploying $candidate."
 git switch --quiet --detach "$candidate"
+export TTHACK_REVISION="$(git rev-parse HEAD)"
 configure_compose
 "${compose[@]}" config --quiet
 "${compose[@]}" build
@@ -198,6 +199,8 @@ if [[ -n "$schema_changes" ]]; then
 fi
 "${compose[@]}" up -d --no-build --wait --wait-timeout 180
 smoke
+curl --noproxy '*' -fsS --max-time 10 --resolve "$domain:443:127.0.0.1" "https://$domain/version.json" |
+    grep -Fxq "{\"commit\":\"$candidate\"}"
 record=$(mktemp "$state/deployed.XXXXXX")
 printf '%s\n' "$candidate" > "$record"
 mv -f -- "$record" "$state/deployed-commit"

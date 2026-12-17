@@ -1,6 +1,6 @@
 <script lang="ts">
   import { setContext } from "svelte";
-  import { protectedContent, restrictAttempt } from "./session/protection";
+  import { protectedContent, restrictAttempt, rotateQuestion } from "./session/protection";
   import { onMount, tick } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { modes } from "$lib/ts/schedule";
@@ -39,6 +39,7 @@
   });
   let connection = $state<"idle" | "connecting" | "connected" | "reconnecting">("idle");
   let error = $state("");
+  let failedAnswer = $state<string>();
   let monitoringIssue = $state("");
   let refreshError = $state("");
 
@@ -55,7 +56,7 @@
         return confirmation.ask({
           title: "Продолжить без сохранения?",
           message:
-            "Ответ заполнен не полностью. К этому вопросу можно вернуться в текущей вкладке. При сдаче будет учтён только сохранённый ответ.",
+            "Ответ заполнен не полностью. К этому вопросу можно вернуться до сдачи. При сдаче будет учтён только сохранённый ответ.",
           accept: "Продолжить"
         });
       return false;
@@ -68,9 +69,9 @@
   let confirmation: ConfirmAction;
   let leaving = false;
   beforeNavigate((nav) => {
+    if (nav.willUnload || !nav.to) return;
     if (leaving || !dirty || !work || work.finishedAt || questionRemaining === 0) return;
     nav.cancel();
-    if (nav.willUnload || !nav.to) return;
     const url = nav.to.url;
     void confirmation
       .ask({
@@ -367,6 +368,7 @@
     if (busy) return;
     busy = true;
     error = "";
+    failedAnswer = undefined;
 
     try {
       if ((await runAction()) !== "applied") await refresh();
@@ -424,6 +426,7 @@
       const renew = monitoredAttemptId === id && Date.now() >= renewOnSave;
       const result = await taking.save(fetch, token, id, questionId, answer, renew);
       if (!result.isOk) {
+        failedAnswer = questionId;
         error = failureText(result);
         return;
       }
@@ -703,7 +706,9 @@
       {#key active.attemptId + ":" + question.questionId}
         <div class="run-work" role="region" aria-label={"Вопрос " + (question.position + 1)}>
           <div class="student-question">
-            <div class="condition"><ContentReader value={question} {token} attemptId={active.attemptId} /></div>
+            <div class="condition" use:rotateQuestion={active.obfuscationEnabled && !active.finishedAt && !teacher}>
+              <ContentReader value={question} {token} attemptId={active.attemptId} />
+            </div>
             {#if (questionRemaining === 0 || run?.answerRevealed) && dirty}
               <p role="status" class="warning">
                 Последние изменения не отправлены. Будет учтён только сохранённый ответ.
@@ -722,6 +727,7 @@
               allowAnswerEditing={active.allowAnswerEditing}
               locked={answerLocked}
               inline={questionRemaining === 0 || (managed && !!run?.answerRevealed)}
+              saveFailed={!!error && failedAnswer === question.questionId}
               save={saveAnswer}
             />
             {#if question.answer != null && !active.allowAnswerEditing}<small
@@ -758,7 +764,11 @@
               <small class="saved" role="status">Ответ сохранён</small>
             {:else if questionRemaining !== 0 && !run?.answerRevealed}
               <button class="primary" form="managed-answer" disabled={answerLocked || pendingAnswer === undefined}>
-                {busy ? "Сохраняем…" : "Сохранить ответ"}
+                {busy
+                  ? "Сохраняем…"
+                  : error && failedAnswer === question.questionId
+                    ? "Повторить сохранение"
+                    : "Сохранить ответ"}
               </button>
             {/if}
           {/if}

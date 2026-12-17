@@ -2,7 +2,7 @@
 
 Преподаватель собирает тест из вопросов, публикует его и назначает проведение группе. Во время тестирования можно следить за прогрессом студентов, а после завершения — проверить ответы и выгрузить результаты.
 
-[Открыть платформу](https://tthack.gray-advantage.ru) · [Инструкция по запуску](implementation/README.md#запуск) · [Обзор интерфейса](implementation/docs/ux-review.md) · [Нагрузочные испытания](implementation/docs/load-testing.md) · [Проверка сценариев](workflow/README.md)
+[Открыть платформу](https://tthack.gray-advantage.ru) · [Инструкция по запуску](implementation/README.md#запуск) · [Проверки](implementation/README.md#проверки) · [Версия на сервере](https://tthack.gray-advantage.ru/version.json)
 
 ## Локальный запуск
 
@@ -23,7 +23,6 @@ docker compose ps -a
 | [implementation/frontend](implementation/frontend) | Интерфейсы преподавателя и студента на SvelteKit |
 | [implementation/backend](implementation/backend) | Восемь сервисов ASP.NET Core, миграции PostgreSQL и обработчики событий Kafka |
 | [implementation/checks](implementation/checks) | Демонстрационные сценарии и проверки API |
-| [architecture](architecture) | Сценарии, описание сервисов и обмен событиями |
 | [implementation/ops/production](implementation/ops/production) | Настройки Compose, Nginx и скрипт выпуска |
 
 ## Публикация

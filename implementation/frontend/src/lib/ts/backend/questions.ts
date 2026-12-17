@@ -23,6 +23,7 @@ export type Rule = { mode: "Exact" | "FullOrZero" | "Proportional" | "Manual" | 
 export type Body = { content?: string | null; contentItems?: ContentItem[] | null };
 export type Question = Body & {
   questionId: string;
+  bankSource?: { testId: string; questionId: string } | null;
   maxPoints: number;
   category?: string | null;
   explanation?: string | null;

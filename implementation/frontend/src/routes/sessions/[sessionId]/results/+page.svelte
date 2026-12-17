@@ -4,4 +4,6 @@
   let { data }: PageProps = $props();
 </script>
 
+<svelte:head><title>Ведомость · {data.session.name} · tthack</title></svelte:head>
+
 {#if data.account}<ResultsDesk token={data.account.token} sessionId={data.session.sessionId} />{/if}

@@ -10,7 +10,7 @@ using Shared.IntegrationEvents;
 
 namespace SessionsService.Database;
 
-internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time) : ISessions, ISessionProjection
+internal sealed partial class PostgresSessions(PlatformDatabase store, TimeProvider time) : ISessions, ISessionProjection
 {
     private sealed class Row
     {
@@ -34,6 +34,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
         public bool ManuallyStarted { get; set; }
         public string Status { get; set; } = nameof(SessionStatus.Open);
         public DateTimeOffset? ClosureAt { get; set; }
+        public DateTimeOffset? FirstGroupAt { get; set; }
 
         public SessionDetails Details(DateTimeOffset now, bool teacher = true) {
             var status = Enum.Parse<SessionStatus>(Status);
@@ -125,6 +126,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
         var row = new Row {
             SessionId = Guid.NewGuid(), TestVersionId = request.TestId.Value, SupervisorId = supervisor.Value,
             TestName = test.Name, Navigation = settingsAtCreation.Navigation.ToString(),
+            FirstGroupAt = request.GroupIds.Length > 0 ? now : null,
             Name = request.Name, GroupIds = request.GroupIds, StudentIds = request.StudentIds, StartsAt = request.Start.At,
             EndsAt = request.End.At, MaxAttempts = request.MaxAttempts, Revision = 1,
             MonitoringEnabled = request.MonitoringEnabled, ObfuscationEnabled = request.ObfuscationEnabled,
@@ -135,10 +137,10 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
         await db.ExecuteAsync(new CommandDefinition("""
             INSERT INTO sessions(session_id,test_version_id,supervisor_id,name,group_ids,student_ids,starts_at,
                                  ends_at,max_attempts,result_visibility,revision,test_name,navigation,
-                                 monitoring_enabled,obfuscation_enabled,block_suspicious_actions)
+                                 monitoring_enabled,obfuscation_enabled,block_suspicious_actions,first_group_at)
             VALUES(@SessionId,@TestVersionId,@SupervisorId,@Name,@GroupIds,@StudentIds,@StartsAt,
                    @EndsAt,@MaxAttempts,CAST(@ResultVisibility AS jsonb),@Revision,@TestName,@Navigation,
-                   @MonitoringEnabled,@ObfuscationEnabled,@BlockSuspiciousActions)
+                   @MonitoringEnabled,@ObfuscationEnabled,@BlockSuspiciousActions,@FirstGroupAt)
             """, row, tx, cancellationToken: ct));
         await Schedule(db, tx, row, ct);
         if (row.StartsAt <= now + TimeSpan.FromMinutes(2)) await RequestPreparation(db, tx, row, ct);
@@ -177,6 +179,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
             return new Ok<SessionDetails>(details);
 
         row.Name = name;
+        if (row.GroupIds.Length == 0 && groups.Length > 0) row.FirstGroupAt = now;
         row.GroupIds = groups;
         row.StudentIds = students;
         row.MaxAttempts = maxAttempts;
@@ -188,6 +191,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
         row.Revision++;
         await db.ExecuteAsync(new CommandDefinition("""
             UPDATE sessions SET name=@Name,group_ids=@GroupIds,student_ids=@StudentIds,starts_at=@StartsAt,
+                first_group_at=COALESCE(first_group_at,@FirstGroupAt),
                 ends_at=@EndsAt,revision=@Revision,max_attempts=@MaxAttempts,
                 monitoring_enabled=@MonitoringEnabled,obfuscation_enabled=@ObfuscationEnabled,block_suspicious_actions=@BlockSuspiciousActions
             WHERE session_id=@SessionId
@@ -259,9 +263,15 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
 
     public Task ApplyCreated(NpgsqlConnection db, NpgsqlTransaction tx, TestCreated e, CancellationToken ct) =>
         db.ExecuteAsync(new CommandDefinition("""
-            INSERT INTO published_test_settings(test_version_id,settings) VALUES(@TestId,CAST(@Settings AS jsonb))
+            INSERT INTO published_test_settings(test_version_id,settings,draft_id,author_id,test_name,
+                draft_created_at,published_at,first_question_count,first_bank_count)
+            VALUES(@TestId,CAST(@Settings AS jsonb),@DraftId,@AuthorId,@Name,
+                @DraftCreatedAt,@PublishedAt,@FirstQuestionCount,@FirstBankCount)
             ON CONFLICT(test_version_id) DO NOTHING
-            """, new { TestId = e.TestId.Value, Settings = AppJson.Write(e.Settings) }, tx, cancellationToken: ct));
+            """, new {
+            TestId = e.TestId.Value, Settings = AppJson.Write(e.Settings), DraftId = e.DraftTestId.Value,
+            e.AuthorId, e.Name, e.DraftCreatedAt, e.PublishedAt, e.FirstQuestionCount, e.FirstBankCount
+        }, tx, cancellationToken: ct));
 
     public Task ApplyFinished(NpgsqlConnection db, NpgsqlTransaction tx, SessionFinished e, CancellationToken ct) =>
         db.ExecuteAsync(new CommandDefinition("""

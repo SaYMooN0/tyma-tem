@@ -11,6 +11,7 @@ import {
   withoutQuestion
 } from "../src/lib/components/draft/questions.ts";
 import {
+  fixedSlots,
   refreshFilters,
   assignedQuestions,
   compose,
@@ -164,4 +165,15 @@ test("category filters follow question edits and three questions at five points 
   questions[0].maxPoints = 2;
   refreshFilters(content);
   assert.equal(assignedQuestions(content.structure), false);
+});
+
+test("quick publication includes each question once in draft order with distinct slots", () => {
+  const questions = [newQuestion(), newQuestion()];
+  const slots = fixedSlots(questions);
+  assert.deepEqual(
+    slots.map((slot) => slot.questionIds),
+    questions.map((item) => [item.questionId])
+  );
+  assert.ok(slots.every((slot) => slot.kind === "Fixed"));
+  assert.equal(new Set(slots.map((slot) => slot.slotId)).size, questions.length);
 });

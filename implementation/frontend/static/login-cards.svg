@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 560" fill="none">
   <defs>
     <linearGradient id="blue" x2=".95" y2="1">
-      <stop stop-color="#557fd1"/>
-      <stop offset="1" stop-color="#23458b"/>
+      <stop stop-color="#3772B3"/>
+      <stop offset="1" stop-color="#355CA8"/>
     </linearGradient>
     <linearGradient id="teal" x2=".8" y2="1">
-      <stop stop-color="#9de4e4"/>
-      <stop offset="1" stop-color="#3eafc4"/>
+      <stop stop-color="#A7D9DE"/>
+      <stop offset="1" stop-color="#5FC1CF"/>
     </linearGradient>
     <linearGradient id="paper" x2=".35" y2="1">
       <stop stop-color="#fff"/>
       <stop offset="1" stop-color="#f8fbff"/>
     </linearGradient>
     <filter id="shadow" x="-35%" y="-35%" width="180%" height="200%" color-interpolation-filters="sRGB">
-      <feDropShadow dy="18" stdDeviation="19" flood-color="#214581" flood-opacity=".17"/>
-      <feDropShadow dy="3" stdDeviation="4" flood-color="#214581" flood-opacity=".08"/>
+      <feDropShadow dy="10" stdDeviation="11" flood-color="#294B8D" flood-opacity=".16"/>
     </filter>
     <path id="spark" d="M0-15Q1-1 15 0 1 1 0 15-1 1-15 0-1-1 0-15Z"/>
   </defs>
+  <ellipse cx="300" cy="280" rx="298" ry="99" transform="rotate(-27 300 280)" stroke="#aac4e9" stroke-width="1.5"/>
   <circle cx="300" cy="280" r="248" stroke="#bfd3ef" stroke-dasharray="3 9" stroke-linecap="round" stroke-width="2"/>
   <circle cx="300" cy="280" r="215" fill="#dbe9fb" fill-opacity=".55"/>
   <g filter="url(#shadow)">
@@ -58,6 +58,8 @@
   <use href="#spark" transform="translate(459 77) scale(1.35)" fill="#4ab7c8"/>
   <use href="#spark" transform="translate(486 55) scale(.6)" fill="#85d2dc"/>
   <use href="#spark" transform="translate(113 430)" fill="#507ac1"/>
-  <circle cx="551" cy="218" r="6" fill="#6ba2df"/>
-  <circle cx="63" cy="350" r="6" fill="#63c3d1"/>
+  <g transform="rotate(-27 300 280)" stroke="#fff" stroke-width="3">
+    <circle cx="587" cy="253" r="8" fill="#355CA8"/>
+    <circle cx="30" cy="322" r="10" fill="#5FC1CF"/>
+  </g>
 </svg>
