@@ -106,6 +106,10 @@ async function teach() {
     await button(t, n ? "Следующий вопрос" : "Открыть первый вопрос").click();
     await waitBoth("ack" + n);
   }
+  await t
+    .getByRole("status")
+    .filter({ hasText: /Ответили\s*2/ })
+    .waitFor();
   await shot(t, "teacher");
   await button(t, "Завершить сессию").click();
   await button(t.getByRole("dialog"), "Завершить сессию").click();

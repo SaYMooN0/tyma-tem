@@ -237,6 +237,40 @@
     visibility: visible;
     transition: visibility 0s var(--tooltip-delay);
   }
+  @media (width < 40rem) {
+    .row {
+      display: block;
+      padding: 0.75rem 0;
+    }
+    .cover {
+      position: absolute;
+      top: 0.875rem;
+      left: 0;
+    }
+    .archive {
+      inset: 0.25rem auto auto 0.25rem;
+      padding: 0.1875rem;
+    }
+    .heading {
+      padding-inline: calc(var(--cover-width) + 0.5rem) 3rem;
+      min-height: 2.75rem;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+    }
+    h2 {
+      font-size: 1rem;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+    }
+    .details {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      font-size: 0.75rem;
+    }
+    .detail:last-child,
+    .hint {
+      max-width: 100%;
+    }
+  }
   @media (prefers-reduced-motion: no-preference) {
     .row {
       transition: background-color var(--motion-color);

@@ -19,7 +19,7 @@ import {
   until,
 } from "../../implementation/checks/platform-api.mjs";
 
-if (origin !== "http://localhost:13001")
+if (!["localhost","127.0.0.1"].includes(new URL(origin).hostname))
   throw new Error("Только локальный стенд");
 const { firefox } = createRequire(import.meta.url)(
   process.env.PLAYWRIGHT_PATH || "playwright",

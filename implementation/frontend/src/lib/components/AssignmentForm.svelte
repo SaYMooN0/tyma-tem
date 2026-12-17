@@ -508,6 +508,33 @@
       width: min(16rem, 100%);
     }
   }
+  @media (width < 32rem) {
+    footer {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.5rem;
+      padding-block: 0.625rem;
+      font-size: 0.875rem;
+    }
+    footer .line {
+      margin-left: 0;
+      gap: 0.5rem;
+      flex-wrap: nowrap;
+    }
+    footer :is(.button, button) {
+      min-width: 0;
+      min-height: 2.75rem;
+      padding-inline: 0.5rem;
+      font-size: 0.875rem;
+      white-space: normal;
+    }
+    footer .primary {
+      flex: 1;
+    }
+    .columns :global(:focus) {
+      scroll-margin-bottom: 8rem;
+    }
+  }
   @media (max-width: 72rem) {
     .columns,
     .identity {

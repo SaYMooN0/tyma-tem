@@ -923,6 +923,25 @@
       gap: 0.75rem;
     }
   }
+  @media (orientation: landscape) and (height <= 30rem) {
+    .live[data-test] .summary {
+      padding-bottom: 0.375rem;
+    }
+    .student-question {
+      padding-block: 0.5rem;
+      gap: 0.5rem;
+    }
+    .condition :global(.rendered-text) {
+      font-size: 1.125rem;
+    }
+    .student-question :global(.stack) {
+      gap: 0.5rem;
+    }
+    .student-question :global(label.option) {
+      min-height: 2.75rem;
+      padding-block: 0.5rem;
+    }
+  }
   @media (prefers-reduced-motion: no-preference) {
     .student-question {
       animation: appear var(--motion-move);

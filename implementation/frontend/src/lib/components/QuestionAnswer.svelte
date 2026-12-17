@@ -235,6 +235,19 @@
   fieldset:disabled {
     opacity: 1;
   }
+  @media (orientation: landscape) and (height <= 30rem) {
+    /* Keep short paired choices together when both fit. Long options wrap to a full row. */
+    .choices:has(> :nth-child(2):last-child) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .option {
+      flex: 1 1 max-content;
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
   @media (width < 38rem) {
     .stack {
       gap: 0.75rem;

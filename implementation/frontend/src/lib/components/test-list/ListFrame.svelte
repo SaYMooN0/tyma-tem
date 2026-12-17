@@ -366,6 +366,24 @@
     height: 0.875rem;
     width: 9rem;
   }
+  @media (width < 40rem) {
+    section {
+      --cover-width: 4rem;
+    }
+    section :global(li + li) {
+      border-top: 1px solid var(--border);
+    }
+    section :global(li button.actions) {
+      top: 0.75rem;
+      right: 0;
+      translate: none;
+      width: 2.75rem;
+      min-height: 2.75rem;
+    }
+    .lines {
+      min-width: 0;
+    }
+  }
   @media (prefers-reduced-motion: no-preference) {
     .spinner {
       animation: spin 0.75s linear infinite;
