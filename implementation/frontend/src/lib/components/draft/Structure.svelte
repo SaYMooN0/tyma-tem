@@ -4,12 +4,22 @@
   import { toast } from "svelte-sonner";
   import type { Question, TestContent } from "$lib/ts/backend/questions";
   import { questionCount, timeLimit } from "$lib/ts/list-view";
-  import { Add01Icon, Clock01Icon, DragDropVerticalIcon, Flowchart01Icon } from "$lib/icons/ui";
+  import {
+    Add01Icon,
+    Clock01Icon,
+    DragDropVerticalIcon,
+    Flowchart01Icon,
+    ArrowDown01Icon,
+    ArrowUp01Icon,
+    Edit02Icon,
+    Delete02Icon,
+    Task01Icon
+  } from "$lib/icons/ui";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
   import SettingHint from "../SettingHint.svelte";
   import StructurePicker from "./StructurePicker.svelte";
-  import StructureSettings from "./StructureSettings.svelte";
+
   import { assignedQuestions, groupsOf, moveGroup, positionLabel, settings, totalScore, type Slot } from "./structure";
   import { pointsLabel, questionLimit } from "./questions";
 
@@ -20,7 +30,7 @@
     edit
   }: { content: TestContent; activeId: string; bank: BankItem[]; edit: (index: number) => void } = $props();
   let picker: StructurePicker;
-  let panel = $state<StructureSettings>();
+
   let list: HTMLOListElement;
   let dragging = $state(-1);
   let target = $state(-1);
@@ -45,10 +55,13 @@
     void reveal();
   });
   export async function focusIssue(position: number | undefined, path: string) {
-    if (position === undefined) return;
+    if (position === undefined) {
+      picker.open();
+      return;
+    }
     activeId = content.structure[position]?.slotId ?? "";
     await reveal();
-    await panel?.focusIssue(path);
+    if (row && path) picker.open(row);
   }
   async function reveal(focus = false) {
     await tick();
@@ -68,7 +81,8 @@
     content.structure = moveGroup(groups, from, to);
     void reveal();
   }
-  function remove() {
+  function remove(index: number) {
+    const row = rows[index];
     const before = content.structure;
     const id = row.slot.slotId;
     const next = before.toSpliced(row.start, row.slots.length);
@@ -91,19 +105,6 @@
     });
     void reveal(true);
   }
-  function update(values: Partial<Pick<Slot, "maxPoints" | "questionDurationSeconds">>) {
-    for (const slot of row.slots) Object.assign(slot, values);
-  }
-  function resize(count: number) {
-    const changed = row.slots.slice(0, count);
-    while (changed.length < count)
-      changed.push({ ...row.slot, slotId: crypto.randomUUID(), questionIds: [...row.slot.questionIds] });
-    const next = content.structure.toSpliced(row.start, row.slots.length, ...changed);
-    if (!assignedQuestions(next) && valid) return false;
-    activeId = row.slot.slotId;
-    content.structure = next;
-    return true;
-  }
   function dragOver(event: DragEvent, i: number) {
     if (dragging < 0 || !(event.currentTarget instanceof HTMLElement)) return;
     event.preventDefault();
@@ -118,229 +119,323 @@
   }
 </script>
 
-<div class="structure">
-  <section class="plan">
-    <header>
-      <div>
-        <h2>Вариант студента</h2>
-        <p>
-          {questionCount(content.structure.length)} · {incomplete
-            ? "Не все вопросы выбраны"
-            : points === undefined
-              ? "Баллы зависят от выбора"
-              : pointsLabel(points)}
-        </p>
-      </div>
-      <div class="line">
-        <button onclick={() => picker.open("Fixed")} disabled={content.structure.length >= questionLimit}
-          ><Icon data={Add01Icon} />Добавить вопросы</button
-        >
-        <button class="primary" onclick={() => picker.open("Random")}
-          ><Icon data={Flowchart01Icon} />Случайная группа</button
-        >
-      </div>
-    </header>
+<section class="plan">
+  <header>
+    <div>
+      <h2>Вариант студента</h2>
+      <p>
+        {questionCount(content.structure.length)} · {incomplete || points === undefined
+          ? "Проверьте состав"
+          : pointsLabel(points)}
+      </p>
+    </div>
     <div class="order">
       <Switch
         stable
         label="Перемешивать вопросы"
         bind:checked={() => shuffled, (on) => (content.settings.questionOrder = on ? "Random" : "Preserve")}
       />
-      <SettingHint
-        label="Перемешивать вопросы"
-        text="Сначала формируется вариант без повторов. Затем перемешиваются все вопросы, включая выбранные из групп."
-      />
-      {#if shuffled}<small>Весь вариант в случайном порядке</small>{/if}
+      <SettingHint label="Перемешивать вопросы" text="После выбора без повторов перемешиваются все вопросы варианта." />
     </div>
-    {#if !valid && !incomplete}
-      <p class="error" role="alert">
-        Не хватает разных вопросов. Проверьте состав групп и количество выдаваемых вопросов.
-      </p>
-    {/if}
-    <ol bind:this={list}>
-      {#each rows as item, i (item.slot.slotId)}
-        {@const random = item.slot.kind === "Random"}
-        {@const invalid =
-          !item.members.length ||
-          item.slots.length > item.available.length ||
-          (item.score != null && (item.score <= 0 || item.score > 10000)) ||
-          (item.time != null && (item.time < 0 || (item.slot.questionDurationSeconds ?? 0) > 86400))}
-        <li
-          class:random
-          class:invalid
-          class:selected={i === index}
-          class:dragging={dragging === i}
-          class:before={target === i}
-          class:after={target === rows.length && i === rows.length - 1}
-          ondragover={(event) => dragOver(event, i)}
-          ondrop={drop}
+    <button class="primary" onclick={() => picker.open()} disabled={content.structure.length >= questionLimit}
+      ><Icon data={Add01Icon} />Добавить место</button
+    >
+  </header>
+  {#if !valid}<p role="alert" class="error">
+      Не хватает разных вопросов для варианта без повторов. Расширьте выбор или уменьшите количество.
+    </p>{/if}
+  <ol bind:this={list}>
+    {#each rows as item, i (item.slot.slotId)}
+      {@const random = item.slot.kind === "Random"}
+      {@const invalid =
+        !item.members.length ||
+        item.slots.length > item.available.length ||
+        item.score === undefined ||
+        item.score <= 0 ||
+        item.score > 10000 ||
+        (item.time ?? 0) < 0 ||
+        (item.slot.questionDurationSeconds ?? 0) > 86400}
+      <li
+        class:random
+        class:invalid
+        class:dragging={dragging === i}
+        class:before={target === i}
+        class:after={target === rows.length && i === rows.length - 1}
+        ondragover={(event) => dragOver(event, i)}
+        ondrop={drop}
+      >
+        <button
+          class="grip"
+          aria-label={"Переместить позицию " + positionLabel(item)}
+          title="Перетащите или используйте стрелки вверх и вниз"
+          draggable="true"
+          ondragstart={(event) => {
+            dragging = i;
+            event.dataTransfer?.setData("text/plain", positionLabel(item));
+          }}
+          ondragend={() => (dragging = target = -1)}
+          onkeydown={(e) => {
+            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+            e.preventDefault();
+            const handle = e.currentTarget;
+            move(i + (e.key === "ArrowUp" ? -1 : 1), i);
+            void tick().then(() => handle.focus());
+          }}
+          onclick={() => (activeId = item.slot.slotId)}><Icon data={DragDropVerticalIcon} size={19} /></button
         >
-          <button
-            class="grip"
-            aria-label={"Переместить позицию " + positionLabel(item)}
-            title="Перетащите или используйте стрелки вверх и вниз"
-            draggable="true"
-            ondragstart={(event) => {
-              dragging = i;
-              event.dataTransfer?.setData("text/plain", positionLabel(item));
-            }}
-            ondragend={() => (dragging = target = -1)}
-            onkeydown={(e) => {
-              if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-              e.preventDefault();
-              const handle = e.currentTarget;
-              move(i + (e.key === "ArrowUp" ? -1 : 1), i);
-              void tick().then(() => handle.focus());
-            }}
-            onclick={() => (activeId = item.slot.slotId)}><Icon data={DragDropVerticalIcon} size={19} /></button
+
+        <span class="position">{positionLabel(item)}</span>
+        <button
+          class="entry"
+          aria-current={i === index ? "step" : undefined}
+          onclick={() => {
+            activeId = item.slot.slotId;
+            picker.open(item);
+          }}
+        >
+          <span class="kind"
+            ><Icon data={random ? Flowchart01Icon : Task01Icon} size={17} />
+            {random ? (item.slots.length === 1 ? "Случайный вопрос" : "Список случайных") : "Конкретный вопрос"}
+            {#if random}
+              · {item.slot.filter?.category || (item.slot.filter ? "Все категории" : "Вручную")}{/if}
+          </span>
+          <strong
+            >{random
+              ? item.slots.length +
+                " из " +
+                item.available.length +
+                " " +
+                (item.score === undefined ? "" : "по " + pointsLabel(item.score))
+              : item.members[0]?.content || "Без текста"}</strong
           >
-          <button
-            class="entry"
-            aria-current={i === index ? "step" : undefined}
-            onclick={() => (activeId = item.slot.slotId)}
+          {#if invalid}<small class="field-error"
+              >{item.members.length && item.score === undefined
+                ? "Выберите вопросы с одинаковым баллом"
+                : "Проверьте настройки места"}</small
+            >{/if}
+        </button>
+        <div class="meta">
+          <b>{item.score == null ? "—" : pointsLabel(item.score * item.slots.length)}</b>
+          {#if item.time !== 0}<small
+              ><Icon data={Clock01Icon} size={15} />{item.time === undefined
+                ? "Разное время"
+                : timeLimit(item.time)}</small
+            >{/if}
+        </div>
+        <div class="actions">
+          <button title="Выше" aria-label="Выше" disabled={!i} onclick={() => move(i - 1, i)}
+            ><Icon data={ArrowUp01Icon} /></button
           >
-            <span class="position">{positionLabel(item)}</span>
-            <span class="description">
-              {#if !item.members.length}
-                <strong class="field-error">{random ? "В группе нет вопросов" : "Вопрос не выбран"}</strong>
-              {:else if random}
-                <strong
-                  ><Icon data={Flowchart01Icon} size={18} />Случайно {item.slots.length} из {item.available
-                    .length}</strong
-                >
-                <small>{item.available.map((q) => q.content || "Без текста").join(" · ")}</small>
-              {:else}
-                <span>{item.members[0]?.content || "Без текста"}</span>
-              {/if}
-              {#if invalid && item.members.length}<small class="field-error">Проверьте настройки</small>{/if}
-            </span>
-            {#if item.members.length}
-              <span class="score"
-                >{item.score === undefined
-                  ? "Разные баллы"
-                  : (item.slots.length > 1 ? "по " : "") + pointsLabel(item.score)}</span
-              >
-              <span class="time"
-                ><Icon data={Clock01Icon} size={17} />{item.time === undefined
-                  ? "Разное время"
-                  : item.time < 0
-                    ? "Проверьте время"
-                    : timeLimit(item.time)}</span
-              >
-            {/if}
-          </button>
-        </li>
-      {:else}
-        <li class="empty">
-          <h3>Соберите вариант теста</h3>
-          <p class="quiet">Добавьте конкретные вопросы или соберите группу для случайного выбора.</p>
-          {#if !content.questions.length}<button onclick={() => edit(0)}>Создать вопросы</button>{/if}
-        </li>
-      {/each}
-    </ol>
-  </section>
-  {#if row}
-    {#key row.slot.slotId + ":" + row.slot.questionIds.join(",")}
-      <StructureSettings
-        bind:this={panel}
-        {row}
-        {groups}
-        {index}
-        {managed}
-        {move}
-        {remove}
-        {update}
-        {resize}
-        capacity={questionLimit - content.structure.length}
-        pick={() => picker.open(row.slot.kind, row)}
-        edit={(id) => edit(content.questions.findIndex((question) => question.questionId === id))}
-      />
-    {/key}
-  {/if}
-</div>
+          <button title="Ниже" aria-label="Ниже" disabled={i === rows.length - 1} onclick={() => move(i + 1, i)}
+            ><Icon data={ArrowDown01Icon} /></button
+          >
+          <button title="Изменить место" aria-label="Изменить место" onclick={() => picker.open(item)}
+            ><Icon data={Edit02Icon} /></button
+          >
+          <button class="remove" title="Убрать место" aria-label="Убрать место" onclick={() => remove(i)}
+            ><Icon data={Delete02Icon} /></button
+          >
+        </div>
+        {#if item.members.length}
+          <details>
+            <summary>{random ? "Вопросы для выбора" : "Текст и настройки вопроса"}</summary>
+            {#each item.members as member}
+              <button onclick={() => edit(content.questions.indexOf(member))}>
+                <span>{member.content || "Без текста"}</span>
+                <small>{item.available.includes(member) ? "" : "Закреплён · "}{pointsLabel(member.maxPoints)}</small>
+                <Icon data={Edit02Icon} size={16} />
+              </button>
+            {/each}
+          </details>
+        {/if}
+      </li>
+    {:else}
+      <li class="empty">
+        <Icon data={Flowchart01Icon} size={36} />
+        <h3>Добавьте первое место</h3>
+        <p>Закрепите конкретный вопрос или настройте случайный выбор одного или нескольких вопросов.</p>
+        {#if content.questions.length}
+          <button
+            onclick={() =>
+              apply(
+                content.questions.map((q) => ({
+                  kind: "Fixed",
+                  slotId: crypto.randomUUID(),
+                  questionIds: [q.questionId]
+                })),
+                [],
+                ""
+              )}>Добавить все вопросы по порядку</button
+          >
+        {/if}
+      </li>
+    {/each}
+  </ol>
+</section>
 <StructurePicker bind:this={picker} {content} {bank} {apply} />
 
 <style>
-  .structure {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, clamp(21rem, 36%, 36rem));
-    gap: 1.25rem;
-    container: structure / inline-size;
-    height: 100%;
-    min-height: 26rem;
-  }
   .plan {
+    width: min(100%, 68rem);
+    margin: auto;
+    padding: 1.625rem 0;
     container-type: inline-size;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    padding: 1.25rem 0 1rem;
-  }
-  .plan:only-child {
-    grid-column: 1/-1;
   }
   header,
   .order,
-  .entry,
-  .time,
-  .description strong,
-  li {
+  .actions,
+  .kind,
+  .meta small {
     display: flex;
     align-items: center;
+    gap: 0.375rem;
   }
   header {
-    justify-content: space-between;
     flex-wrap: wrap;
-    gap: 0.75rem;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
   }
-  header .line {
-    gap: 0.5rem;
+  header div:first-child {
+    margin-right: auto;
   }
-  header button {
-    min-height: 2.5rem;
-  }
-  header h2 {
+  h2 {
     font-size: 1.5rem;
   }
-  header p {
-    margin-top: 0.375rem;
+  p {
     color: var(--muted);
-  }
-  .order {
-    flex-wrap: wrap;
-    gap: 0.375rem;
-    margin: 0.875rem 0 0.625rem;
-  }
-  .order small {
-    margin-left: auto;
+    margin-top: 0.375rem;
   }
   ol {
-    flex: 1;
-    overflow: auto;
-    scrollbar-width: thin;
-    margin: 0;
     padding: 0;
+    margin: 0;
     list-style: none;
-    border-top: 1px solid var(--border);
+    display: grid;
+    gap: 0.75rem;
   }
   li {
+    display: grid;
+    grid-template-columns: auto 3.25rem minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.5rem 0.875rem;
+    padding: 1rem 1rem 1rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
     position: relative;
-    border-bottom: 1px solid var(--border);
-    border-left: 0.25rem solid transparent;
-  }
-  li.random {
-    border-left-color: var(--accent);
-  }
-  li.selected {
-    background: var(--primary-tint);
-    border-left-color: var(--primary);
   }
   li.invalid {
-    border-left-color: var(--danger);
+    border-color: var(--danger);
   }
-  li:not(.selected):hover {
+  .position {
+    display: grid;
+    place-items: center;
+    min-height: 2.5rem;
     background: var(--editor-surface);
+    border-radius: var(--radius-small);
+    font-weight: 600;
+  }
+  .random .position {
+    background: var(--primary-tint);
+    color: var(--primary);
+  }
+  .entry,
+  .actions button,
+  .grip,
+  details button {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 0;
+  }
+  .grip {
+    cursor: grab;
+  }
+  .actions button,
+  .grip {
+    width: 2.125rem;
+    min-height: 2.125rem;
+  }
+  .remove:enabled:hover {
+    color: var(--danger);
+  }
+  .entry {
+    display: grid;
+    gap: 0.375rem;
+    text-align: left;
+    justify-content: stretch;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .entry:enabled:hover {
+    background: transparent;
+  }
+  .entry:hover strong,
+  .random .kind {
+    color: var(--primary);
+  }
+  .kind,
+  summary {
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+  strong {
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 550;
+    display: -webkit-box;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .meta {
+    text-align: right;
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.9375rem;
+  }
+  .meta small {
+    justify-content: end;
+  }
+  .actions {
+    gap: 0.125rem;
+    border-left: 1px solid var(--border);
+    padding-left: 0.75rem;
+  }
+  details {
+    grid-column: 3/-1;
+    min-width: 0;
+  }
+  summary {
+    color: var(--muted);
+    cursor: pointer;
+    width: fit-content;
+  }
+  details button {
+    width: 100%;
+    padding: 0.625rem;
+    text-align: left;
+    white-space: normal;
+    font-size: 0.875rem;
+  }
+  details button span {
+    margin-right: auto;
+    overflow-wrap: anywhere;
+  }
+  details small {
+    flex: none;
+  }
+  .empty {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    gap: 1rem;
+    padding: clamp(2rem, 10vh, 6rem) 1rem;
+    border-style: dashed;
+  }
+  .empty p {
+    max-width: 30rem;
+    margin: 0;
+    line-height: 1.5;
   }
   li.dragging {
     opacity: 0.5;
@@ -348,156 +443,50 @@
   li.before::before,
   li.after::after {
     position: absolute;
-    inset: 0 0 auto;
     content: "";
-    height: 0.1875rem;
+    inset: -0.5rem 0 auto;
+    height: 3px;
     background: var(--primary);
   }
   li.after::after {
-    inset: auto 0 0;
+    inset: auto 0 -0.5rem;
   }
-  button.entry,
-  button.grip {
-    border: 0;
-    background: transparent;
-    color: var(--text);
-    font-weight: 450;
-    font-size: 1rem;
-    min-height: 4.125rem;
-    padding: 0.875rem 1rem 0.875rem 0.25rem;
-  }
-  button.entry {
-    display: grid;
-    grid-template-columns: 4rem minmax(0, 1fr) fit-content(7rem) 8rem;
-    gap: 0.875rem;
-    text-align: left;
-    width: 100%;
-    min-width: 0;
-  }
-  button.entry:enabled:hover,
-  button.grip:enabled:hover {
-    background: transparent;
-  }
-  button.entry:enabled:active {
-    transform: none;
-  }
-  button.grip {
-    color: var(--muted);
-    padding-inline: 0.5rem;
-    cursor: grab;
-  }
-  .position {
-    color: var(--muted);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-  }
-  .selected .position,
-  .selected .description,
-  .description strong {
-    color: var(--primary);
-    font-weight: 600;
-  }
-  .description {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .description > span,
-  .description small:not(.field-error) {
-    display: -webkit-box;
-    line-clamp: 2;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .description strong,
-  .time {
-    gap: 0.5rem;
-  }
-  .description strong.field-error {
-    color: var(--danger);
-  }
-  .description small {
-    display: block;
-    margin-top: 0.25rem;
-    font-weight: 400;
-  }
-  .score,
-  .time {
-    font-size: 0.875rem;
-    overflow-wrap: anywhere;
-    font-variant-numeric: tabular-nums;
-    justify-self: end;
-    text-align: right;
-  }
-  .time {
-    color: var(--muted);
-  }
-  .empty {
-    display: grid;
-    justify-items: center;
-    gap: 1rem;
-    padding: 5rem 1rem;
-    border: none;
-  }
-  @container (width < 37rem) {
-    header button {
-      padding-inline: 0.625rem;
-    }
-    button.entry {
-      grid-template-columns: 4rem minmax(0, 1fr) minmax(0, 8rem);
-      gap: 0.375rem 0.5rem;
-      padding: 0.75rem 0.5rem 0.75rem 0;
-    }
-    .position {
-      grid-row: 1 / 3;
-    }
-    .description {
-      grid-column: 2 / -1;
-    }
-    .score {
-      justify-self: start;
-      text-align: left;
-    }
-  }
-  @container (width < 23rem) {
-    header .line {
+  @container (width<45rem) {
+    .order {
+      order: 2;
       width: 100%;
     }
-    header button {
-      flex: 1;
-      padding-inline: 0.25rem;
-    }
-    header button :global(svg) {
-      display: none;
-    }
-    .order {
-      margin: 0.5rem 0;
-    }
-    .order small {
-      display: none;
-    }
-    button.entry {
-      grid-template-columns: minmax(2rem, max-content) minmax(0, 1fr) fit-content(7rem);
-      padding-right: 0.25rem;
-    }
-  }
-  @container structure (width < 45rem) {
-    .plan:not(:only-child) {
-      grid-column: 1 / -1;
-      min-height: min-content;
-      padding-block: 0.75rem;
-    }
-    ol {
-      height: 12rem;
-      flex: 1 0 12rem;
-    }
-  }
-  @media (prefers-reduced-motion: no-preference) {
     li {
-      transition:
-        background-color var(--motion-color),
-        border-color var(--motion-color);
+      grid-template-columns: auto 1fr auto;
+      gap: 0.5rem;
+      padding: 0.75rem;
+    }
+    .grip {
+      display: none;
+    }
+    .position {
+      padding: 0.5rem;
+    }
+    .actions {
+      grid-column: 2/-1;
+      justify-content: end;
+      padding: 0;
+      border: none;
+    }
+    details {
+      grid-column: 1/-1;
+      grid-row: 3;
+    }
+    .entry {
+      grid-column: 2/-1;
+    }
+    .meta {
+      grid-column: 1/2;
+      grid-row: 2;
+      font-size: 0.8125rem;
+    }
+    .meta small {
+      white-space: normal;
     }
   }
 </style>

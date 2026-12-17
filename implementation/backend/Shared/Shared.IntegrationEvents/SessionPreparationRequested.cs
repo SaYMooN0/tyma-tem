@@ -17,5 +17,6 @@ public sealed record SessionPreparationRequested(
     int? MaxAttempts,
     ResultVisibility ResultVisibility,
     bool MonitoringEnabled = true,
-    bool ObfuscationEnabled = false
+    bool ObfuscationEnabled = false,
+    bool BlockSuspiciousActions = false
 ) : IntegrationEvent;

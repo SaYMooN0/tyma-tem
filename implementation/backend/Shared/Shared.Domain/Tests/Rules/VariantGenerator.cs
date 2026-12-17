@@ -28,7 +28,7 @@ public static class VariantGenerator
         var candidates = test.Structure!.Select(slot => random.Order(slot.QuestionIds!, slot.Kind == SlotKind.Random)).ToArray();
         if (!SlotAssignment.TryAssign(candidates, out var selection))
             throw new InvalidOperationException("Published test has no valid question assignment.");
-        // Shuffle positions with their overrides, keeping the seeded draw order for old test versions.
+        // Shuffle positions with their timers, keeping the seeded draw order for old test versions.
         var slots = random.Order(Enumerable.Range(0, selection.Length).ToArray(), test.Settings!.QuestionOrder == AnswerOrder.Random);
         var managed = test.Settings.Navigation == NavigationMode.SharedAndControlled;
         var result = slots.Select(i => Snapshot(questions[selection[i]], test.Structure![i], random, managed)).ToArray();
@@ -40,7 +40,7 @@ public static class VariantGenerator
         var duration = slot.QuestionDurationSeconds ?? (managed ? question.QuestionDurationSeconds : null);
         var presentation = AnswerRules.Presentation(question);
         var shuffle = question.AnswerOrder == AnswerOrder.Random;
-        return new(question.QuestionId, question.Content ?? "", slot.MaxPoints ?? question.MaxPoints,
+        return new(question.QuestionId, question.Content ?? "", question.MaxPoints,
             presentation with {
                 Choices = random.Order(presentation.Choices, shuffle),
                 Items = random.Order(presentation.Items, shuffle),

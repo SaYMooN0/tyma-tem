@@ -5,7 +5,6 @@
   import "katex/dist/katex.min.css";
   import "./theme.css";
   import EditorPanel from "./EditorPanel.svelte";
-  import Switch from "../Switch.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import PanelDivider from "./PanelDivider.svelte";
   import PreviewPanel from "./PreviewPanel.svelte";
@@ -91,7 +90,14 @@
     }
   }
 
-  async function togglePanel(panel: Panel) {
+  export function visiblePanels() {
+    return panels;
+  }
+  export function toggleLink() {
+    linked = !linked;
+    if (linked && currentId) alignPreview(currentId);
+  }
+  export async function togglePanel(panel: Panel) {
     if (compact) {
       singlePanel = panel;
       await tick();
@@ -273,39 +279,7 @@
     >
   {/if}
 
-  <footer>
-    {#if question.pending}<span role="status">Загружаем файлы…</span
-      >{/if}{#if question.error && !panels.includes("preview")}<span role="alert" class="error">{question.error}</span
-      >{/if}
-    <div class="panel-options" role="group" aria-label="Панели и прокрутка">
-      {#if !compact}<Switch
-          stable
-          label="Связать прокрутку"
-          disabled={!panels.includes("editor") || !panels.includes("preview")}
-          bind:checked={
-            () => linked,
-            (on) => {
-              linked = on;
-              if (on && currentId) alignPreview(currentId);
-            }
-          }
-        />
-      {/if}
-      <div class="panels">
-        {#each panelOrder as panel (panel)}
-          {@const checked = panels.includes(panel)}
-          <button
-            type="button"
-            aria-pressed={checked}
-            disabled={checked && panels.length === 1}
-            onclick={() => togglePanel(panel)}
-          >
-            <Icon data={panelIcons[panel]} size={18} />{panelLabels[panel]}
-          </button>
-        {/each}
-      </div>
-    </div>
-  </footer>
+  {#if question.error && !panels.includes("preview")}<span role="alert" class="error">{question.error}</span>{/if}
 </div>
 
 {#each question.items as item (item.id)}
@@ -471,70 +445,5 @@
     margin: 0;
     color: var(--text);
     font: 0.8125rem/1.65 var(--mono);
-  }
-  footer,
-  .panel-options,
-  .panels {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    justify-content: flex-end;
-  }
-  footer {
-    min-height: 3.75rem;
-    overflow: auto;
-    scrollbar-width: thin;
-  }
-  .panel-options {
-    white-space: nowrap;
-    margin-right: calc(var(--map-width, 3.125rem) + 0.3125rem);
-  }
-  .panels {
-    gap: 0.25rem;
-    padding: 0.25rem;
-    background: var(--editor-surface);
-    border-radius: var(--radius-large);
-  }
-  .panels button {
-    color: var(--muted);
-    background: transparent;
-    border: none;
-    min-height: 2.25rem;
-    font-weight: 550;
-  }
-  .panels button[aria-pressed="true"] {
-    color: var(--surface);
-    background: var(--primary);
-    opacity: 1;
-  }
-  .panels button[aria-pressed="true"]:enabled:hover {
-    background: var(--primary-hover);
-  }
-  .panels button:not(:disabled):active {
-    transform: none;
-  }
-  .panels button[aria-pressed="true"]:focus-visible {
-    outline-color: var(--surface);
-  }
-  .compact footer {
-    flex-wrap: wrap;
-    min-height: 3rem;
-    gap: 0.25rem;
-  }
-  .compact .panel-options,
-  .compact .panels {
-    width: 100%;
-    margin: 0;
-  }
-  .compact .panels button {
-    flex: 1;
-    gap: 0.25rem;
-    min-height: 2.5rem;
-    padding-inline: 0.25rem;
-  }
-  @container (width < 24rem) {
-    .compact .panels button :global(svg) {
-      display: none;
-    }
   }
 </style>

@@ -6,6 +6,7 @@
   import Dialog from "../Dialog.svelte";
   import Icon from "../Icon.svelte";
   import CoverView from "./CoverView.svelte";
+  import SavePanel from "./SavePanel.svelte";
   import SaveButton from "./SaveButton.svelte";
   import { changeCount, labels, displayDuration, displayVisibility, type MainForm } from "./main-form";
   import { navigationOptions } from "./modes";
@@ -17,7 +18,6 @@
     save,
     focusError
   }: { focusError: () => void; changes: MainEditor["changes"]; token: string; save: () => Promise<boolean> } = $props();
-  let success = $state(false);
   let reviewing = $state(false);
   let review: Dialog;
 
@@ -45,16 +45,6 @@
     changes.error = "";
   });
   const summary = $derived(changes.keys.length ? changeCount(changes.keys.length) : "Сохранение не подтверждено");
-
-  $effect(() => {
-    if (!success) return;
-    if (changes.dirty) {
-      success = false;
-      return;
-    }
-    const timer = setTimeout(() => (success = false), 2400);
-    return () => clearTimeout(timer);
-  });
 
   $effect(() => {
     if (!changes.dirty && !changes.saving) return;
@@ -101,7 +91,6 @@
     review.close();
     leave.close();
     if (!changes.dirty) {
-      success = true;
       next?.();
     }
   }
@@ -115,32 +104,15 @@
   {/if}
 {/snippet}
 
-{#if changes.dirty || changes.saving || success}
-  <div class="panel">
-    <div class="status" role="status">
-      {#if changes.saving}
-        Сохраняем изменения…
-      {:else if changes.dirty}
-        {summary}
-      {:else}
-        <span class="saved"><Icon data={CheckmarkCircle02Icon} size={20} />Изменения сохранены</span>
-      {/if}
-      {@render failure()}
-    </div>
-    {#if changes.dirty || changes.saving}
-      <div class="actions">
-        {#if changes.keys.length || changes.saving}
-          <button disabled={changes.saving} onclick={openReview}>Посмотреть изменения</button>
-        {/if}
-        <SaveButton
-          saving={changes.saving}
-          label={changes.error || changes.unconfirmed ? "Повторить" : "Сохранить"}
-          onclick={() => submit()}
-        />
-      </div>
-    {/if}
-  </div>
-{/if}
+<SavePanel
+  dirty={changes.dirty}
+  saving={changes.saving}
+  failed={!!changes.error || changes.unconfirmed}
+  {summary}
+  {failure}
+  review={changes.keys.length ? openReview : undefined}
+  save={() => submit()}
+/>
 
 {#snippet value(form: MainForm, key: keyof MainForm)}
   {#if key === "cover"}
@@ -152,8 +124,6 @@
     {form.name.trim() || "Без названия"}
   {:else if key === "allowAnswerEditing"}
     {form[key] ? "Разрешено" : "Запрещено"}
-  {:else if key === "blockSuspiciousActions"}
-    {form[key] ? "Включено" : "Выключено"}
   {:else if key === "duration"}
     {displayDuration(form)}
   {:else}
@@ -216,74 +186,11 @@
 </Dialog>
 
 <style>
-  .panel {
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 1rem;
-    margin-inline: calc(-1 * var(--page-padding));
-    padding: 0.875rem var(--page-padding);
-    min-height: 4.375rem;
-    border-top: 1px solid var(--border);
-    background: var(--surface);
-    font-size: 0.875rem;
-    font-weight: 550;
-  }
-  .status {
-    flex: 1 0 min(100%, 14rem);
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .actions,
   .mode,
-  .empty,
-  .saved {
+  .empty {
     display: flex;
     align-items: center;
     gap: 0.625rem;
-  }
-  .actions {
-    max-width: 100%;
-    margin-left: auto;
-  }
-  .saved {
-    color: var(--success);
-  }
-  .panel .field-error {
-    max-height: 18dvh;
-    overflow: auto;
-    margin-top: 0.125rem;
-  }
-  @media (max-width: 62rem) {
-    .panel {
-      gap: 0.625rem;
-      padding-block: 0.625rem;
-      min-height: 3.875rem;
-    }
-    .actions :global(button) {
-      padding-inline: 0.625rem;
-      font-size: 0.875rem;
-    }
-  }
-  @media (width < 40rem) {
-    .panel {
-      gap: 0.5rem;
-      padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
-    }
-    .status,
-    .actions {
-      flex-basis: 100%;
-    }
-    .actions {
-      gap: 0.5rem;
-    }
-    .actions :global(button) {
-      flex: auto;
-      min-height: 2.75rem;
-      padding-inline: 0.5rem;
-    }
   }
   .field-error {
     font-size: 0.875rem;

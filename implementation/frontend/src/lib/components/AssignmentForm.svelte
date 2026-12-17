@@ -40,6 +40,7 @@
   let unlimited = $state(!!initial && initial.maxAttempts == null);
   let attempts = $state(String(initial?.maxAttempts ?? 2));
   let monitoringEnabled = $state(initial?.monitoringEnabled ?? true);
+  let blockSuspiciousActions = $state(initial?.blockSuspiciousActions ?? false);
   let obfuscationEnabled = $state(initial?.obfuscationEnabled ?? false);
   let locked = $state(initial?.optionsLocked ?? false);
   const auto = $derived(sessionName(selected?.name ?? "", start, end, groupIds.length, individualCount));
@@ -68,7 +69,8 @@
       end.mode === "Manual" ? null : end,
       unlimited ? null : attempts,
       monitoringEnabled,
-      obfuscationEnabled
+      obfuscationEnabled,
+      blockSuspiciousActions
     ])
   );
   const baseline = untrack(() => snapshot);
@@ -104,6 +106,7 @@
       attempts = String(current.maxAttempts ?? 2);
       monitoringEnabled = current.monitoringEnabled;
       obfuscationEnabled = current.obfuscationEnabled;
+      blockSuspiciousActions = current.blockSuspiciousActions;
       toast.info("Сессия началась. Для заблокированных настроек показаны действующие значения.");
     }
   }
@@ -180,7 +183,8 @@
       start: schedule(start, initial?.startsAt),
       maxAttempts: unlimited ? null : Number(attempts),
       monitoringEnabled,
-      obfuscationEnabled
+      obfuscationEnabled,
+      blockSuspiciousActions
     };
     saving = true;
     try {
@@ -295,6 +299,18 @@
             <SettingHint
               label="Как работает мониторинг"
               text="Записывает действия во время попытки, включая переключение вкладок и вставку текста. События доступны в журнале."
+            />
+          </div>
+          <div>
+            <Switch
+              stable
+              label="Запретить подозрительные действия"
+              bind:checked={blockSuspiciousActions}
+              disabled={locked}
+            />
+            <SettingHint
+              label="Какие действия запрещены"
+              text="Во время попытки на всей странице блокируются копирование, вырезание, вставка, контекстное меню и доступные странице сочетания клавиш для вызова DevTools и создания скриншотов. Браузер и ОС могут перехватить клавиши раньше. Запретить системные снимки экрана, съёмку камерой и открытие DevTools через меню браузера сайт не может."
             />
           </div>
           <div>
@@ -472,6 +488,9 @@
   .protection {
     flex-wrap: wrap;
     gap: 0.5rem 2rem;
+  }
+  .protection :global([role="switch"]) {
+    text-align: left;
   }
   .protection > div {
     gap: 0.375rem;

@@ -12,7 +12,8 @@ public sealed record NewSession(
     SessionTime End,
     int? MaxAttempts,
     bool MonitoringEnabled = true,
-    bool ObfuscationEnabled = false
+    bool ObfuscationEnabled = false,
+    bool BlockSuspiciousActions = false
 );
 
 public sealed record SessionTest(string Name, TestSettings Settings);

@@ -69,7 +69,7 @@
       <input
         type="search"
         aria-label="Найти вопрос"
-        placeholder="Номер, текст или тип вопроса"
+        placeholder="Номер, текст, тип или категория"
         bind:this={search}
         bind:value={query}
         oninput={() => (list.scrollTop = 0)}
@@ -102,7 +102,9 @@
         onclick={() => select(index)}
       >
         <span class="number">{index + 1}</span>
-        <span class="text">{question.content || "Без текста"}</span>
+        <span class="text"
+          >{#if question.category}<small>{question.category} · </small>{/if}{question.content || "Без текста"}</span
+        >
         <span class="kind">{questionKinds[question.kind]}</span>
         <span class="score">{pointsLabel(question.maxPoints)}</span>
         <Icon data={Edit02Icon} size={19} />

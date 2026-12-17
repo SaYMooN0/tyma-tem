@@ -27,6 +27,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
         public int? MaxAttempts { get; set; }
         public bool MonitoringEnabled { get; set; }
         public bool ObfuscationEnabled { get; set; }
+        public bool BlockSuspiciousActions { get; set; }
         public string ResultVisibility { get; set; } = "";
         public int Revision { get; set; }
         public int? PreparationRequestedRevision { get; set; }
@@ -42,7 +43,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
                 Revision, status, status == SessionStatus.Finished ? ClosureAt : null,
                 Navigation is null ? null : Enum.Parse<NavigationMode>(Navigation), TestName,
                 MonitoringEnabled, ObfuscationEnabled,
-                SessionTimes.OptionsLocked(status, ManuallyStarted, StartsAt, EndsAt, now));
+                SessionTimes.OptionsLocked(status, ManuallyStarted, StartsAt, EndsAt, now), BlockSuspiciousActions);
         }
 
         private static SessionTime AsTime(DateTimeOffset? at) =>
@@ -52,7 +53,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
     private const string Columns = """
         session_id,test_version_id,supervisor_id,name,group_ids,student_ids,starts_at,ends_at,max_attempts,
         result_visibility::text,revision,preparation_requested_revision,manually_started,status,closure_at,
-        test_name,navigation,monitoring_enabled,obfuscation_enabled
+        test_name,navigation,monitoring_enabled,obfuscation_enabled,block_suspicious_actions
         """;
     private const string Access = """
         ((@Teacher AND supervisor_id=@User) OR (NOT @Teacher AND (student_ids @> ARRAY[@User]::uuid[]
@@ -127,16 +128,17 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
             Name = request.Name, GroupIds = request.GroupIds, StudentIds = request.StudentIds, StartsAt = request.Start.At,
             EndsAt = request.End.At, MaxAttempts = request.MaxAttempts, Revision = 1,
             MonitoringEnabled = request.MonitoringEnabled, ObfuscationEnabled = request.ObfuscationEnabled,
+            BlockSuspiciousActions = request.BlockSuspiciousActions,
             ResultVisibility = AppJson.Write(settingsAtCreation.EffectiveResultVisibility)
         };
 
         await db.ExecuteAsync(new CommandDefinition("""
             INSERT INTO sessions(session_id,test_version_id,supervisor_id,name,group_ids,student_ids,starts_at,
                                  ends_at,max_attempts,result_visibility,revision,test_name,navigation,
-                                 monitoring_enabled,obfuscation_enabled)
+                                 monitoring_enabled,obfuscation_enabled,block_suspicious_actions)
             VALUES(@SessionId,@TestVersionId,@SupervisorId,@Name,@GroupIds,@StudentIds,@StartsAt,
                    @EndsAt,@MaxAttempts,CAST(@ResultVisibility AS jsonb),@Revision,@TestName,@Navigation,
-                   @MonitoringEnabled,@ObfuscationEnabled)
+                   @MonitoringEnabled,@ObfuscationEnabled,@BlockSuspiciousActions)
             """, row, tx, cancellationToken: ct));
         await Schedule(db, tx, row, ct);
         if (row.StartsAt <= now + TimeSpan.FromMinutes(2)) await RequestPreparation(db, tx, row, ct);
@@ -162,12 +164,13 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
         var students = changes.StudentIds ?? row.StudentIds;
         var maxAttempts = changes.AttemptLimit is { } limit ? limit.Value : row.MaxAttempts;
         var monitoring = changes.MonitoringEnabled ?? row.MonitoringEnabled;
+        var blockSuspiciousActions = changes.BlockSuspiciousActions ?? row.BlockSuspiciousActions;
         var obfuscation = changes.ObfuscationEnabled ?? row.ObfuscationEnabled;
         var errors = SessionErrors.ValidateAssignment(groups, students, maxAttempts);
         if (errors.Count > 0) return SessionErrors.Invalid(errors);
 
         var optionsChanged = start.At != row.StartsAt || maxAttempts != row.MaxAttempts ||
-            monitoring != row.MonitoringEnabled || obfuscation != row.ObfuscationEnabled;
+            monitoring != row.MonitoringEnabled || obfuscation != row.ObfuscationEnabled || blockSuspiciousActions != row.BlockSuspiciousActions;
         if (optionsChanged && details.OptionsLocked) return SessionErrors.OptionsLocked;
         if (!optionsChanged && name == row.Name && row.GroupIds.SequenceEqual(groups) &&
             row.StudentIds.SequenceEqual(students) && end.At == row.EndsAt)
@@ -179,13 +182,14 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
         row.MaxAttempts = maxAttempts;
         row.MonitoringEnabled = monitoring;
         row.ObfuscationEnabled = obfuscation;
+        row.BlockSuspiciousActions = blockSuspiciousActions;
         row.StartsAt = start.At;
         row.EndsAt = end.At;
         row.Revision++;
         await db.ExecuteAsync(new CommandDefinition("""
             UPDATE sessions SET name=@Name,group_ids=@GroupIds,student_ids=@StudentIds,starts_at=@StartsAt,
                 ends_at=@EndsAt,revision=@Revision,max_attempts=@MaxAttempts,
-                monitoring_enabled=@MonitoringEnabled,obfuscation_enabled=@ObfuscationEnabled
+                monitoring_enabled=@MonitoringEnabled,obfuscation_enabled=@ObfuscationEnabled,block_suspicious_actions=@BlockSuspiciousActions
             WHERE session_id=@SessionId
             """, row, tx, cancellationToken: ct));
         await Outbox.Add(db, tx, TopicNames.SessionUpdated, row.SessionId,
@@ -273,7 +277,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
     private static Task Schedule(NpgsqlConnection db, NpgsqlTransaction tx, Row row, CancellationToken ct) =>
         Outbox.Add(db, tx, TopicNames.SessionUpdated, row.SessionId, new SessionScheduled(row.SessionId,
             row.Revision, TestId.Create(row.TestVersionId), row.SupervisorId, row.Name, row.GroupIds, row.StudentIds, row.StartsAt,
-            row.EndsAt, row.MaxAttempts, row.MonitoringEnabled, row.ObfuscationEnabled), ct);
+            row.EndsAt, row.MaxAttempts, row.MonitoringEnabled, row.ObfuscationEnabled, row.BlockSuspiciousActions), ct);
 
     private static async Task RequestPreparation(NpgsqlConnection db, NpgsqlTransaction tx, Row row, CancellationToken ct) {
         row.PreparationRequestedRevision = row.Revision;
@@ -285,7 +289,7 @@ internal sealed class PostgresSessions(PlatformDatabase store, TimeProvider time
             new SessionPreparationRequested(row.SessionId, row.Revision, TestId.Create(row.TestVersionId), row.SupervisorId, row.Name,
                 row.GroupIds, row.StudentIds, row.StartsAt, row.EndsAt, row.MaxAttempts,
                 AppJson.Read<ResultVisibility>(row.ResultVisibility),
-                row.MonitoringEnabled, row.ObfuscationEnabled), ct);
+                row.MonitoringEnabled, row.ObfuscationEnabled, row.BlockSuspiciousActions), ct);
     }
 
     private static async Task RequestFinish(NpgsqlConnection db, NpgsqlTransaction tx, Row row, DateTimeOffset now, CancellationToken ct) {

@@ -34,6 +34,7 @@ internal sealed partial class PostgresRuntime(PlatformDatabase store, TestStorag
         public int? MaxAttempts { get; set; }
         public bool MonitoringEnabled { get; set; }
         public bool ObfuscationEnabled { get; set; }
+        public bool BlockSuspiciousActions { get; set; }
         public int ScheduleRevision { get; set; }
         public int DetailsRevision { get; set; }
         public int PreparedRevision { get; set; }
@@ -142,7 +143,7 @@ internal sealed partial class PostgresRuntime(PlatformDatabase store, TestStorag
 
     private const string RuntimeColumns = """
         r.session_id,r.test_version_id,r.supervisor_id,r.session_name,r.group_ids,r.student_ids,r.starts_at,r.ends_at,
-        r.max_attempts,r.monitoring_enabled,r.obfuscation_enabled,
+        r.max_attempts,r.monitoring_enabled,r.obfuscation_enabled,r.block_suspicious_actions,
         r.schedule_revision,r.details_revision,r.prepared_revision,r.roster_revision,r.opened_announced,
         r.state_version,r.finished_at,r.cancelled_at,r.run_number,r.active_run::text,t.name AS test_name,t.settings::text
         """;
@@ -282,7 +283,7 @@ internal sealed partial class PostgresRuntime(PlatformDatabase store, TestStorag
             UPDATE session_runtime SET test_version_id=@TestVersionId,supervisor_id=@SupervisorId,
                 session_name=@SessionName,group_ids=@GroupIds,student_ids=@StudentIds,starts_at=@StartsAt,
                 ends_at=@EndsAt,max_attempts=@MaxAttempts,schedule_revision=@ScheduleRevision,
-                monitoring_enabled=@MonitoringEnabled,obfuscation_enabled=@ObfuscationEnabled,
+                monitoring_enabled=@MonitoringEnabled,obfuscation_enabled=@ObfuscationEnabled,block_suspicious_actions=@BlockSuspiciousActions,
                 details_revision=@DetailsRevision,prepared_revision=@PreparedRevision,roster_revision=@RosterRevision,
                 opened_announced=@OpenedAnnounced,state_version=@StateVersion,finished_at=@FinishedAt,
                 cancelled_at=@CancelledAt,run_number=@RunNumber,active_run=CAST(@ActiveRun AS jsonb)

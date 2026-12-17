@@ -21,7 +21,8 @@ public sealed record SessionDetails(
     string? TestName,
     bool MonitoringEnabled = true,
     bool ObfuscationEnabled = false,
-    bool OptionsLocked = false
+    bool OptionsLocked = false,
+    bool BlockSuspiciousActions = false
 )
 {
     public DateTimeOffset? StartsAt => Start.At;

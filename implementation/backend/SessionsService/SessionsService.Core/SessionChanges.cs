@@ -10,7 +10,8 @@ public sealed record SessionChanges(
     SessionTime? End,
     AttemptLimitChange? AttemptLimit = null,
     bool? MonitoringEnabled = null,
-    bool? ObfuscationEnabled = null
+    bool? ObfuscationEnabled = null,
+    bool? BlockSuspiciousActions = null
 );
 
 public sealed record AttemptLimitChange(int? Value);

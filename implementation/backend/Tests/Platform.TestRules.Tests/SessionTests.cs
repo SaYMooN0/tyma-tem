@@ -59,6 +59,7 @@ public sealed class SessionTests
             var json = JsonNode.Parse(body)!.AsObject();
             json.Remove("monitoringEnabled");
             json.Remove("obfuscationEnabled");
+            json.Remove("blockSuspiciousActions");
             return EventEnvelope.Parse(json.ToJsonString()).Body;
         }
 
@@ -68,8 +69,8 @@ public sealed class SessionTests
         var planned = Legacy(new SessionScheduled(session, 1, test, teacher, "Тест", [], [], null, null, null));
         var opening = Legacy(new SessionPreparationRequested(session, 1, test, teacher, "Тест", [], [], null, null,
             null, new(ResultVisibilityMode.Visible)));
-        await Assert.That(planned is SessionScheduled { MonitoringEnabled: true, ObfuscationEnabled: false }).IsTrue();
-        await Assert.That(opening is SessionPreparationRequested { MonitoringEnabled: true, ObfuscationEnabled: false }).IsTrue();
+        await Assert.That(planned is SessionScheduled { MonitoringEnabled: true, ObfuscationEnabled: false, BlockSuspiciousActions: false }).IsTrue();
+        await Assert.That(opening is SessionPreparationRequested { MonitoringEnabled: true, ObfuscationEnabled: false, BlockSuspiciousActions: false }).IsTrue();
     }
 
     [Test]
@@ -101,13 +102,14 @@ public sealed class SessionTests
             await Assert.That(empty is Err { Kind: ErrKind.Validation }).IsTrue();
             var excessive = await Change(patch with { AttemptLimit = new(10001) });
             await Assert.That(excessive is Err { Kind: ErrKind.Validation }).IsTrue();
-            var updated = Value(await Change(patch with { MonitoringEnabled = false, ObfuscationEnabled = true }));
+            var updated = Value(await Change(patch with { MonitoringEnabled = false, ObfuscationEnabled = true, BlockSuspiciousActions = true }));
             await Assert.That(updated.MaxAttempts).IsEqualTo(2);
             await Assert.That(updated.Revision).IsEqualTo(2);
             var unlimited = Value(await Change(patch with { AttemptLimit = new(null) }));
             await Assert.That(unlimited.MaxAttempts).IsNull();
             await Assert.That(unlimited.MonitoringEnabled).IsFalse();
             await Assert.That(unlimited.ObfuscationEnabled).IsTrue();
+            await Assert.That(unlimited.BlockSuspiciousActions).IsTrue();
 
             var started = Value(await store.Command(id, teacher, SessionCommand.Start, ct));
             await Assert.That(started.OptionsLocked).IsTrue();
@@ -115,6 +117,7 @@ public sealed class SessionTests
                 patch with { AttemptLimit = new(1) },
                 patch with { MonitoringEnabled = true },
                 patch with { ObfuscationEnabled = false },
+                patch with { BlockSuspiciousActions = false },
                 patch with { Start = new(SessionTimeMode.Scheduled, DateTimeOffset.UtcNow.AddHours(1)) }
             };
             foreach (var change in denied)
@@ -129,11 +132,11 @@ public sealed class SessionTests
                 .Select(payload => EventEnvelope.Parse(payload).Body).ToArray();
             await Assert.That(messages.OfType<SessionScheduled>().Count()).IsEqualTo(3);
             var planned = messages.OfType<SessionScheduled>().Last();
-            await Assert.That(planned is { MonitoringEnabled: false, ObfuscationEnabled: true, MaxAttempts: null }).IsTrue();
+            await Assert.That(planned is { MonitoringEnabled: false, ObfuscationEnabled: true, BlockSuspiciousActions: true, MaxAttempts: null }).IsTrue();
             var preparations = messages.OfType<SessionPreparationRequested>().ToArray();
             await Assert.That(preparations.Length).IsEqualTo(2);
             await Assert.That(preparations.All(item =>
-                item is { MonitoringEnabled: false, ObfuscationEnabled: true, MaxAttempts: null })).IsTrue();
+                item is { MonitoringEnabled: false, ObfuscationEnabled: true, BlockSuspiciousActions: true, MaxAttempts: null })).IsTrue();
         });
 
     [Test]

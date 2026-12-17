@@ -60,7 +60,7 @@ export const attachmentExamples = [
 ];
 export const prompt = [
   "Составь задание для платформы тестирования. Верни только валидный JSON без Markdown и пояснений вне объекта. Если я указал тему, категорию, тип или число вопросов, следуй им. Остальное выбери сам. По умолчанию составь один вопрос. Проверь ответы.",
-  'Единственная форма ответа — {"questions":[...]} из 1–100 вопросов. У каждого kind и blocks (от 1 до 100 блоков). Необязательны points (баллы, по умолчанию 1, больше 0 и до 10000 включительно), explanation (объяснение), shuffle (только для вопросов с вариантами, true для перемешивания. У FreeInput это поле пропусти). Не присылай UUID, HTML, URL, base64 и другие поля.',
+  'Единственная форма ответа — {"questions":[...]} из 1–100 вопросов. У каждого kind и blocks (от 1 до 100 блоков). Необязательны category (категория вопроса, строка до 100 символов), points (баллы, по умолчанию 1, больше 0 и до 10000 включительно), explanation (объяснение), shuffle (только для вопросов с вариантами, true для перемешивания. У FreeInput это поле пропусти). Не присылай UUID, HTML, URL, base64 и другие поля.',
   "Блок условия — обычная строка или объект с одним из ключей formula (LaTeX без долларов), mermaid (исходный текст), code (также укажи language из списка " +
     codeLanguages.join(", ") +
     "), image, audio, file. Для последних трёх укажи точное имя файла с расширением. Используй вложения только если я их назвал. Я прикреплю сами файлы при импорте. Элементы choices, categories, items допускают те же блоки, кроме audio и file. В каждом списке от 2 до 60 элементов.",
@@ -158,6 +158,7 @@ export function parseImport(source: string, available: number) {
       "kind",
       "blocks",
       "points",
+      "category",
       "explanation",
       "mode",
       ...(input
@@ -173,6 +174,7 @@ export function parseImport(source: string, available: number) {
       questionId: crypto.randomUUID(),
       kind,
       maxPoints: points,
+      category: q.category === undefined ? undefined : text(q.category, 100).trim(),
       contentItems: blocks.map((v) => block(v)),
       content: blocks
         .map((v) => (typeof v === "string" ? v : Object.values(v as ObjectValue)[0]))

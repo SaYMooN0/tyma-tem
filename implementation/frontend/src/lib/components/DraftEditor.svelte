@@ -5,11 +5,14 @@
   import { navigating, page } from "$app/state";
   import PageTabs from "./PageTabs.svelte";
   import Dialog from "./Dialog.svelte";
+  import SavePanel from "./draft/SavePanel.svelte";
+  import { refreshFilters } from "./draft/structure";
+  import { panelLabels, type Panel } from "./content/panel-layout.svelte";
   import MainChanges from "./draft/MainChanges.svelte";
   import Publication from "./draft/Publication.svelte";
   import { logout } from "$lib/ts/navigation";
   import JsonImport from "./draft/JsonImport.svelte";
-  import { appendImport } from "./draft/import-json";
+
   import QuestionList from "./draft/QuestionList.svelte";
   import QuestionBank from "./draft/QuestionBank.svelte";
   import { draftTabUrl, matches, questionCursor, newQuestion, questionLimit, withoutQuestion } from "./draft/questions";
@@ -24,8 +27,11 @@
   import {
     ArrowLeft02Icon,
     ArrowRight02Icon,
-    CheckmarkCircle02Icon,
-    ReloadIcon,
+    LeftToRightListNumberIcon,
+    ViewIcon,
+    Edit02Icon,
+    SourceCodeIcon,
+    Link01Icon,
     Add01Icon,
     BookOpen01Icon,
     Task01Icon,
@@ -54,15 +60,17 @@
   let saving = $state(false);
   let revision = $state(untrack(() => model.revision));
   let error = $state("");
-  let notice = $state("");
   let fieldErrors = $state<Issue[]>([]);
   let failedSnapshot = $state<string>();
   let unconfirmed = $state.raw<{ content: TestContent; signature: string }>();
   let request: Promise<void> | undefined;
+  let review: Dialog;
+  let reviewing = $state(false);
+  $effect.pre(() => refreshFilters(content));
   const signature = $derived(JSON.stringify(content));
   $effect(() => {
-    if (!dirty || saving || pending || publishing || signature === failedSnapshot) return;
-    const id = setTimeout(() => void flush(), 1000);
+    if (reviewing || !dirty || saving || pending || publishing || signature === failedSnapshot) return;
+    const id = setTimeout(() => void flush(), 8000);
     return () => clearTimeout(id);
   });
   async function flush() {
@@ -109,7 +117,9 @@
   });
   async function importQuestions(questions: Question[]) {
     if (!(await flush())) throw Error("Сначала сохраните текущие изменения в черновике.");
-    const next = appendImport($state.snapshot(content), questions);
+    const next = $state.snapshot(content);
+    next.questions.push(...questions);
+    refreshFilters(next);
     const saved = await drafts.save(fetch, token, model.draftTestId, revision, next);
     if (!saved.isOk) {
       if (writeUnconfirmed(saved)) {
@@ -132,7 +142,7 @@
     savedContent = JSON.stringify(content);
     revision = saved.revision;
     publication.restore(saved);
-    notice = "Вопросы добавлены";
+
     query = error = "";
     fieldErrors = [];
     failedSnapshot = undefined;
@@ -146,6 +156,9 @@
   let leave: Dialog;
   let proceed: (() => void) | undefined;
   let leaving = false;
+  const panelIcons = { preview: ViewIcon, editor: Edit02Icon, json: SourceCodeIcon };
+  const tools: Panel[] = ["preview", "editor", "json"];
+  const panels = $derived(questionEditor?.visiblePanels() ?? []);
   let linked = $state(true);
   const tabs = $derived(
     [
@@ -184,11 +197,19 @@
   }
   $effect(() => {
     void tab;
+    void current;
     body.scrollTop = 0;
   });
 
   function switchTab(key: string, id?: string) {
     if (pending) return;
+    if (key === "main" && (dirty || saving)) {
+      const url = draftTabUrl(page.url.href, key);
+      const from = page.url.href;
+      return flush().then((ok) => {
+        if (ok && !disposed && page.url.href === from) return goto(url, { replace: true, reset: false });
+      });
+    }
     if (active && !id) {
       selectedId = active.questionId;
       if (!matches(active, query, current)) query = "";
@@ -214,7 +235,7 @@
       revision = saved.revision;
       publication.restore(saved);
       savedContent = JSON.stringify(content);
-      error = notice = "";
+      error = "";
       fieldErrors = [];
       failedSnapshot = undefined;
     });
@@ -249,7 +270,8 @@
     const id = content.questions[index]?.questionId;
     if (id)
       void switchTab("questions", id)?.then(() => {
-        if (active?.questionId === id) body.querySelector<HTMLElement>(".back")?.focus({ preventScroll: true });
+        if (active?.questionId === id)
+          document.querySelector<HTMLElement>(".builder .back")?.focus({ preventScroll: true });
       });
   }
   function changeBlocks(question: Question, items: ContentItem[]) {
@@ -271,7 +293,6 @@
     question.content = text.slice(0, 500);
   }
   function showFailure(result: Failure) {
-    notice = "";
     error = failureText(result);
     fieldErrors = issuesFor(result.fields);
   }
@@ -289,8 +310,6 @@
     for (const source of sources) {
       const question = newQuestion(source && $state.snapshot(source));
       content.questions.push(question);
-      if (content.structure.length < questionLimit)
-        content.structure.push({ slotId: crypto.randomUUID(), kind: "Fixed", questionIds: [question.questionId] });
     }
     void switchTab("questions", content.questions[start].questionId)?.then(async () => {
       await tick();
@@ -335,7 +354,7 @@
     const captured = signature;
     error = "";
     fieldErrors = [];
-    notice = "";
+
     failedSnapshot = undefined;
     saving = true;
     try {
@@ -367,7 +386,6 @@
       savedContent = captured;
       revision = saved.revision;
       publication.restore(saved);
-      notice = "Черновик сохранён";
     } catch (reason) {
       failedSnapshot = captured;
       error = reason instanceof Error ? reason.message : "Ошибка сохранения.";
@@ -376,33 +394,96 @@
       request = undefined;
     }
   }
+
+  const previous = $derived(JSON.parse(savedContent) as TestContent);
+  const changes = $derived.by(() => {
+    const old = new Map(previous.questions.map((q) => [q.questionId, q]));
+    const list: string[] = [];
+    for (const [i, q] of content.questions.entries()) {
+      const before = old.get(q.questionId);
+      if (!before || JSON.stringify(q) !== JSON.stringify(before))
+        list.push((before ? "Изменён" : "Добавлен") + " вопрос " + (i + 1) + " · " + (q.content || "Без текста"));
+      old.delete(q.questionId);
+    }
+    for (const q of old.values()) list.push("Удалён вопрос · " + (q.content || "Без текста"));
+    if (JSON.stringify(previous.structure) !== JSON.stringify(content.structure))
+      list.push("Изменена структура · вопросов в варианте: " + content.structure.length);
+    if (previous.settings.questionOrder !== content.settings.questionOrder)
+      list.push("Изменён порядок выдачи вопросов");
+    return list;
+  });
+  let resetKey = $state(0);
+  function revert() {
+    content = JSON.parse(savedContent);
+    resetKey++;
+    review.close();
+  }
+  function shortcut(event: KeyboardEvent) {
+    if (tab !== "questions" && tab !== "structure") return;
+    if ((event.ctrlKey || event.metaKey) && event.code === "KeyS" && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      if (!pending && dirty && !saving && !document.querySelector("dialog[open]")) void flush();
+    }
+  }
 </script>
 
-{#snippet saveStatus()}
-  <div class="save-status" class:failed={!!failedSnapshot && dirty && !saving}>
-    <span role="status">
-      {#if pending}Загрузка файлов…
-      {:else if saving}Сохранение…
-      {:else if failedSnapshot && dirty}Не удалось сохранить
-      {:else if dirty}Есть изменения
-      {:else}<Icon data={CheckmarkCircle02Icon} size={19} />{notice || "Сохранено"}{/if}
-    </span>
-    {#if failedSnapshot && dirty && !saving}<button disabled={!!pending} onclick={() => flush()}
-        ><Icon data={ReloadIcon} size={18} />Повторить</button
-      >{/if}
-  </div>
+<svelte:window onkeydown={shortcut} />
+{#snippet navigation()}
+  <button
+    class="back"
+    title="Все вопросы"
+    aria-label="Все вопросы"
+    disabled={!!pending}
+    onclick={() => switchTab("questions")}
+  >
+    <Icon data={LeftToRightListNumberIcon} /><span>Все вопросы</span>
+  </button>
+  <strong aria-live="polite" aria-label="Текущий вопрос">{current + 1} / {content.questions.length}</strong>
+  <button
+    class="tool"
+    title="Предыдущий вопрос"
+    aria-label="Предыдущий вопрос"
+    disabled={!!pending || !cursor?.previous}
+    onclick={() => switchTab("questions", cursor?.previous)}><Icon data={ArrowLeft02Icon} /></button
+  >
+  <button
+    class="tool"
+    title="Следующий вопрос"
+    aria-label="Следующий вопрос"
+    disabled={!!pending || !cursor?.next}
+    onclick={() => switchTab("questions", cursor?.next)}><Icon data={ArrowRight02Icon} /></button
+  >
+  <span class="divider"></span>
+  {#each tools as panel}
+    {@const checked = panels.includes(panel)}
+    <button
+      class="tool"
+      title={panelLabels[panel]}
+      aria-label={panelLabels[panel]}
+      aria-pressed={checked}
+      disabled={checked && panels.length === 1}
+      onclick={() => questionEditor?.togglePanel(panel)}
+    >
+      <Icon data={panelIcons[panel]} size={20} />
+    </button>
+  {/each}
+  <button
+    class="tool"
+    title="Связать прокрутку"
+    aria-label="Связать прокрутку"
+    aria-pressed={linked}
+    disabled={!panels.includes("preview") || !panels.includes("editor")}
+    onclick={() => questionEditor?.toggleLink()}
+  >
+    <Icon data={Link01Icon} size={20} />
+  </button>
+  <span class="divider end"></span>
 {/snippet}
 
 <svelte:head><title>{content.name || "Без названия"} · Конструктор теста</title></svelte:head>
-<div
-  class="builder"
-  inert={!!navigating.to && navigating.to.url.pathname !== page.url.pathname}
-  class:main={tab === "main"}
->
+<div class="builder" inert={!!navigating.to && navigating.to.url.pathname !== page.url.pathname}>
   <h1 class="visually-hidden">Конструктор теста · {content.name || "Без названия"}</h1>
-  <PageTabs label="Редактирование теста" items={tabs} current={tab}>
-    {#snippet trailing()}{#if tab === "questions"}{@render saveStatus()}{/if}{/snippet}
-  </PageTabs>
+  <PageTabs label="Редактирование теста" items={tabs} current={tab} />
   {#if error && tab !== "publication"}
     <div role="alert" class="error">
       {error}
@@ -417,33 +498,12 @@
     {#if tab === "questions"}
       {#if active}
         <div class="questions">
-          <div class="navigation">
-            <button
-              class="back"
-              aria-label="К списку вопросов"
-              disabled={!!pending}
-              onclick={() => switchTab("questions")}
-              ><Icon data={ArrowLeft02Icon} /><span>К списку<span class="full-label">{" "}вопросов</span></span></button
-            >
-            <h2 aria-live="polite">Вопрос {current + 1} <span>из {content.questions.length}</span></h2>
-            <button
-              class="step"
-              title="Предыдущий вопрос"
-              aria-label="Предыдущий вопрос"
-              disabled={!!pending || !cursor?.previous}
-              onclick={() => switchTab("questions", cursor?.previous)}><Icon data={ArrowLeft02Icon} /></button
-            >
-            <button
-              class="step"
-              title="Следующий вопрос"
-              aria-label="Следующий вопрос"
-              disabled={!!pending || !cursor?.next}
-              onclick={() => switchTab("questions", cursor?.next)}><Icon data={ArrowRight02Icon} /></button
-            >
-          </div>
-          {#key active.questionId}
+          {#key active.questionId + ":" + resetKey}
             <div class="workbench">
               <QuestionSettings
+                categories={[
+                  ...new Set(content.questions.flatMap((q) => (q.category?.trim() ? [q.category.trim()] : [])))
+                ]}
                 bind:question={content.questions[current]}
                 {managed}
                 disabled={!!pending}
@@ -527,8 +587,20 @@
       <MainSettings bind:this={mainSettings} changes={main.changes} serverErrors={main.serverErrors} {token} />
     {/if}
   </div>
-  {#if tab === "structure"}
-    <footer>{@render saveStatus()}</footer>
+  {#if tab === "structure" || tab === "questions"}
+    <SavePanel
+      {dirty}
+      {saving}
+      pending={!!pending}
+      failed={!!failedSnapshot}
+      summary={failedSnapshot ? "Не удалось сохранить" : "Черновик изменён"}
+      tools={active ? navigation : undefined}
+      save={() => flush()}
+      review={() => {
+        reviewing = true;
+        review.open();
+      }}
+    />
   {:else if tab !== "publication" && tab !== "questions"}
     <MainChanges
       changes={main.changes}
@@ -538,10 +610,26 @@
     />
   {/if}
 </div>
+<Dialog bind:this={review} label="Изменения в тесте" onclose={() => (reviewing = false)}>
+  {#if reviewing}
+    {#each changes as item}<p class="break">{item}</p>{/each}
+    {#if unconfirmed}<p>Сохранение не подтверждено. Повторите сохранение.</p>{/if}
+  {/if}
+  {#snippet actions()}
+    <button disabled={!!unconfirmed || saving} onclick={revert}>Откатить всё</button>
+    <button
+      class="primary"
+      onclick={() => {
+        review.close();
+        void flush();
+      }}>Сохранить</button
+    >
+  {/snippet}
+</Dialog>
 <JsonImport
   bind:this={jsonDialog}
   {token}
-  available={questionLimit - Math.max(content.questions.length, content.structure.length)}
+  available={questionLimit - content.questions.length}
   apply={importQuestions}
 />
 <QuestionBank bind:this={bankDialog} {bank} available={questionLimit - content.questions.length} add={addQuestions} />
@@ -574,18 +662,15 @@
 
 <style>
   .builder {
-    height: calc(var(--workspace-height, 100dvh) - 2 * var(--page-padding));
+    height: calc(var(--workspace-height, 100dvh) - var(--page-padding));
+    container: builder / inline-size;
+    margin-bottom: calc(-1 * var(--page-padding));
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
-  .builder.main {
-    height: calc(var(--workspace-height, 100dvh) - var(--page-padding));
-    margin-bottom: calc(-1 * var(--page-padding));
-  }
-  footer {
-    display: flex;
-    align-items: center;
+  .builder > :global(.bar) {
+    flex: none;
   }
   .body :global(:focus-visible) {
     outline-width: 0.125rem;
@@ -602,62 +687,76 @@
     scrollbar-width: thin;
   }
   .questions {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
     min-height: 22rem;
   }
   .workbench {
+    height: 100%;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
     min-width: 0;
     container-type: inline-size;
   }
-  .navigation,
-  .save-status,
-  .save-status span {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .navigation {
-    padding-top: 1rem;
-    flex-wrap: wrap;
-  }
-  .navigation h2 {
-    min-width: 8em;
-    margin: 0 0.5rem 0 1rem;
-    font-variant-numeric: tabular-nums;
-    font-size: 1.5rem;
-  }
-  .navigation h2 span {
-    font-weight: 450;
-    color: var(--muted);
-  }
-  .navigation button {
-    min-height: 2.5rem;
-  }
-  .step {
-    width: 2.5rem;
+  .tool,
+  .back {
     padding: 0;
-  }
-  .save-status {
-    min-height: 2.5rem;
-    font-size: 0.875rem;
+    width: 2.4rem;
+    min-height: 2.4rem;
+    border: 0;
     color: var(--muted);
+    background: transparent;
   }
-  footer .save-status {
-    min-height: 0;
+  .back {
+    width: auto;
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
   }
-  .save-status :global(svg) {
-    color: var(--success);
+  .tool[aria-pressed="true"] {
+    background: var(--primary-tint);
+    color: var(--primary);
   }
-  .save-status.failed {
-    color: var(--danger);
+  .tool[aria-pressed="true"]:enabled:hover {
+    background: var(--primary);
+    color: var(--surface);
   }
-  .save-status button :global(svg) {
-    color: currentColor;
+  .divider {
+    height: 1.5rem;
+    width: 1px;
+    background: var(--border);
+    margin: 0 0.35rem;
+  }
+  strong {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    margin: 0 0.45rem;
+    font-weight: 600;
+  }
+  @container builder (width < 70rem) {
+    .back span {
+      display: none;
+    }
+    .back {
+      width: 2.4rem;
+    }
+  }
+  @container builder (width < 57rem) {
+    .end {
+      display: none;
+    }
+  }
+  @container builder (width < 26rem) {
+    .tool,
+    .back {
+      width: auto;
+      padding: 0;
+      flex: 1;
+      min-width: 0;
+    }
+    strong,
+    .divider {
+      margin: 0;
+    }
   }
   @media (prefers-reduced-motion: no-preference) {
     .workbench {
@@ -676,39 +775,11 @@
     justify-items: center;
     gap: 1rem;
   }
-  footer {
-    justify-content: space-between;
-    padding-top: 0.625rem;
-    border-top: 1px solid var(--border);
-    font-size: 0.875rem;
-    color: var(--muted);
-  }
   .error {
     max-height: 8rem;
     overflow: auto;
   }
   .error button {
     margin: 0.25rem;
-  }
-  @media (width < 48rem) {
-    .save-status {
-      min-height: 1.75rem;
-    }
-    .navigation {
-      padding-top: 0.5rem;
-      gap: 0.25rem;
-    }
-    .navigation h2 {
-      margin: 0 auto;
-      min-width: 0;
-      font-size: 1.125rem;
-    }
-    .navigation .back {
-      padding-inline: 0.5rem;
-      gap: 0.25rem;
-    }
-    .full-label {
-      display: none;
-    }
   }
 </style>

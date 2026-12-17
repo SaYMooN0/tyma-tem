@@ -8,8 +8,7 @@ public sealed record TestSettings(
     bool AllowAnswerEditing = true,
     int? AttemptDurationSeconds = 1200,
     ResultVisibility? ResultVisibility = null,
-    CorrectAnswersVisibility? CorrectAnswersVisibility = null,
-    bool BlockSuspiciousActions = false
+    CorrectAnswersVisibility? CorrectAnswersVisibility = null
 )
 {
     [JsonIgnore]

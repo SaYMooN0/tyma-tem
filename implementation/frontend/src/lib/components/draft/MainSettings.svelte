@@ -59,7 +59,7 @@
     }
   ] as const;
 
-  // The save panel takes space from the scroll area on the first edit.
+  // Keep the active control visible as validation messages appear.
   $effect(() => {
     if (!changes.dirty) return;
     changes.error;
@@ -208,15 +208,6 @@
           />
         </div>
         {@render fieldError("allowAnswerEditing")}
-      </div>
-      <div class="switch-field">
-        <div class="line-control">
-          <Switch stable label={labels.blockSuspiciousActions} bind:checked={form.blockSuspiciousActions} />
-          <SettingHint
-            label={labels.blockSuspiciousActions}
-            text="Во время попытки на всей странице блокируются копирование, вырезание, вставка, контекстное меню и доступные странице сочетания клавиш для вызова DevTools и создания скриншотов. Браузер и ОС могут перехватить клавиши раньше. Запретить системные снимки экрана, съёмку камерой и открытие DevTools через меню браузера сайт не может."
-          />
-        </div>
       </div>
     </section>
   </div>

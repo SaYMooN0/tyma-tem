@@ -16,7 +16,7 @@ export function matches(question: Question, query: string, index?: number, sourc
   return (
     !needle ||
     (index !== undefined && String(index + 1) === needle.replace(/^№\s*/, "")) ||
-    [question.content, questionKinds[question.kind], source].some((text) =>
+    [question.content, question.category, questionKinds[question.kind], source].some((text) =>
       text?.toLocaleLowerCase("ru").includes(needle)
     )
   );
@@ -101,7 +101,7 @@ export function losesAnswers(question: Question, next: Question) {
 
 export function withoutQuestion(slots: TestContent["structure"], id: string) {
   return slots.flatMap((slot) => {
-    if (!slot.questionIds.includes(id)) return [slot];
+    if (slot.filter || !slot.questionIds.includes(id)) return [slot];
     const questionIds = slot.questionIds.filter((candidate) => candidate !== id);
     return questionIds.length ? [{ ...slot, questionIds }] : [];
   });

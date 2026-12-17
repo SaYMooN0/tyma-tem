@@ -8,8 +8,8 @@ export function groupsOf(slots: Slot[]) {
   let previous = "";
   for (const [start, slot] of slots.entries()) {
     const key =
-      slot.kind === "Random" && slot.questionIds.length
-        ? JSON.stringify([slot.maxPoints, slot.questionDurationSeconds, slot.questionIds.toSorted()])
+      slot.kind === "Random" && (slot.groupId || slot.questionIds.length)
+        ? JSON.stringify([slot.groupId, slot.filter, slot.questionDurationSeconds, slot.questionIds.toSorted()])
         : "";
     const last = groups.at(-1);
     if (last && key && previous === key) last.slots.push(slot);
@@ -52,32 +52,18 @@ export function assignedQuestions(slots: Slot[]) {
 }
 
 export function compose(slots: Slot[], kind: Slot["kind"], ids: string[], count: number, edited?: Group) {
-  const selected = new Set(ids.filter((id) => !edited?.slot.questionIds.includes(id)));
-  const old = new Set(edited?.slots.map((item) => item.slotId));
-  const next: Slot[] = [];
-  const removed: Slot[] = [];
-  let start: number | undefined;
-  for (const slot of slots) {
-    if (old.has(slot.slotId)) {
-      start = next.length;
-      continue;
-    }
-    if (kind === "Random" && slot.kind === "Fixed" && selected.has(slot.questionIds[0])) {
-      removed.push(slot);
-      if (!edited) start ??= next.length;
-      continue;
-    }
-    next.push(slot);
-  }
+  const start = edited?.start ?? slots.length;
+  const next = slots.slice();
+  const groupId = kind === "Random" ? (edited?.slot.groupId ?? crypto.randomUUID()) : undefined;
   const created: Slot[] = Array.from({ length: kind === "Fixed" ? ids.length : count }, (_, index) => ({
     slotId: edited?.slots[index]?.slotId ?? crypto.randomUUID(),
     kind,
     questionIds: kind === "Fixed" ? [ids[index]] : ids.slice(),
-    maxPoints: edited?.slot.maxPoints,
+    groupId,
     questionDurationSeconds: edited?.slot.questionDurationSeconds
   }));
-  next.splice(start ?? next.length, 0, ...created);
-  return { next, created, removed };
+  next.splice(start, edited?.slots.length ?? 0, ...created);
+  return { next, created };
 }
 
 export function common(values: (number | undefined)[]) {
@@ -92,14 +78,14 @@ export function settings(
 ) {
   const members = group.slot.questionIds.map((id) => questions.get(id)).filter((q) => q !== undefined);
   const available = group.slot.kind === "Fixed" ? members : members.filter((q) => !reserved.has(q.questionId));
-  const points = common(available.map((q) => q.maxPoints));
+  const points = common(members.map((q) => q.maxPoints));
   const duration = managed ? common(available.map((q) => q.questionDurationSeconds ?? 0)) : 0;
   return {
     members,
     available,
     points,
     duration,
-    score: group.slot.maxPoints ?? points,
+    score: points,
     time: group.slot.questionDurationSeconds ?? duration
   };
 }
@@ -111,4 +97,18 @@ export function totalScore(rows: { slots: Slot[]; score: number | undefined }[])
     total += slots.length * score;
   }
   return total;
+}
+
+export function matchesFilter(question: Question, filter: NonNullable<Slot["filter"]>) {
+  return question.maxPoints === filter.points && (!filter.category || question.category?.trim() === filter.category);
+}
+
+export function refreshFilters(content: TestContent) {
+  for (const slot of content.structure) {
+    const filter = slot.filter;
+    if (!filter) continue;
+    const ids = content.questions.filter((q) => matchesFilter(q, filter)).map((q) => q.questionId);
+    if (ids.length !== slot.questionIds.length || ids.some((id, i) => id !== slot.questionIds[i]))
+      slot.questionIds = ids;
+  }
 }

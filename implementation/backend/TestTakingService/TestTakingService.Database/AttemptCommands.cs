@@ -293,7 +293,7 @@ internal sealed partial class PostgresRuntime
             variant.Questions.Length, questions, attempt.StartedAt, deadline, attempt.FinishedAt,
             settings.AllowAnswerEditing, answers.Count, now, CanMonitor: canMonitor,
             MonitoringEnabled: row.MonitoringEnabled, ObfuscationEnabled: row.ObfuscationEnabled,
-            QuestionDeadline: questionDeadline, BlockSuspiciousActions: settings.BlockSuspiciousActions,
+            QuestionDeadline: questionDeadline, BlockSuspiciousActions: row.BlockSuspiciousActions,
             AnsweredPositions: Enumerable.Range(0, variant.Questions.Length)
                 .Where(i => answers.ContainsKey(variant.Questions[i].QuestionId)).ToArray());
         return Protect(view, attempt, variant, delivery);

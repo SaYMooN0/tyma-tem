@@ -10,6 +10,13 @@ import {
 import { defaultContent, kinds } from "../src/lib/ts/backend/questions.ts";
 import { fastRoute } from "../hot-proxy.mjs";
 
+test("topic category is independent of answer groups", () => {
+  const source = { ...examples.find((q) => q.kind === "Classification"), category: "Информатика" };
+  const question = parseImport(JSON.stringify({ questions: [source] }), 1).questions[0];
+  assert.equal(question.category, "Информатика");
+  assert.ok(question.categories?.length);
+});
+
 test("teacher prompt examples import with fresh local IDs and complete keys", () => {
   const cases = prompt.split("\n").filter((line) => line.startsWith('{"questions":'));
   assert.equal(cases.length, 2);

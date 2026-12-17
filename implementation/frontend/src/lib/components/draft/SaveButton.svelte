@@ -1,11 +1,16 @@
 <script lang="ts">
-  let { saving, onclick, label = "Сохранить" }: { saving: boolean; onclick: () => void; label?: string } = $props();
+  let {
+    saving,
+    disabled = false,
+    onclick,
+    label = "Сохранить"
+  }: { saving: boolean; disabled?: boolean; onclick: () => void; label?: string } = $props();
 </script>
 
 <button
   class="primary"
   type="button"
-  disabled={saving}
+  disabled={saving || disabled}
   aria-busy={saving}
   aria-label={saving ? "Сохранение" : label}
   {onclick}

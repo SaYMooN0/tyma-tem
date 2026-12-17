@@ -5,6 +5,7 @@ type Schedule = { mode: "Scheduled" | "Manual"; at?: string | null };
 export type Assignment = {
   monitoringEnabled: boolean;
   obfuscationEnabled: boolean;
+  blockSuspiciousActions: boolean;
   maxAttempts: number | null;
   name: string;
   groupIds: string[];

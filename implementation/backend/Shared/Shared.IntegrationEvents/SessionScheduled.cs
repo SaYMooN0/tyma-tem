@@ -15,5 +15,6 @@ public sealed record SessionScheduled(
     DateTimeOffset? EndsAt,
     int? MaxAttempts,
     bool MonitoringEnabled = true,
-    bool ObfuscationEnabled = false
+    bool ObfuscationEnabled = false,
+    bool BlockSuspiciousActions = false
 ) : IntegrationEvent;

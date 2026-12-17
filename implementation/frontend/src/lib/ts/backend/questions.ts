@@ -24,6 +24,7 @@ export type Body = { content?: string | null; contentItems?: ContentItem[] | nul
 export type Question = Body & {
   questionId: string;
   maxPoints: number;
+  category?: string | null;
   explanation?: string | null;
   kind: Kind;
   choices?: Choice[] | null;
@@ -38,7 +39,6 @@ export type Settings = {
   navigation: Navigation;
   questionOrder: Order;
   allowAnswerEditing: boolean;
-  blockSuspiciousActions?: boolean;
   attemptDurationSeconds?: number | null;
   resultVisibility: { mode: "Visible" | "Hidden" | "VisibleAfterDate"; at?: string | null };
   correctAnswersVisibility: { mode: "Never" | "AfterAttempt" | "AfterSession" | "AfterDate"; at?: string | null };
@@ -51,7 +51,8 @@ export type TestContent = {
     slotId: string;
     kind: "Fixed" | "Random";
     questionIds: string[];
-    maxPoints?: number | null;
+    groupId?: string | null;
+    filter?: { points: number; category?: string | null } | null;
     questionDurationSeconds?: number | null;
   }[];
   settings: Settings;

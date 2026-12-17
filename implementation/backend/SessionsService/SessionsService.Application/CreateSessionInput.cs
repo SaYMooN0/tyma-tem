@@ -11,5 +11,6 @@ internal sealed record CreateSessionInput(
     SessionTime? End,
     int? MaxAttempts,
     bool MonitoringEnabled = true,
-    bool ObfuscationEnabled = false
+    bool ObfuscationEnabled = false,
+    bool BlockSuspiciousActions = false
 );

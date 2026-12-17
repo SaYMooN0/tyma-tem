@@ -10,7 +10,8 @@ internal sealed record UpdateSessionInput(
     SessionTime? Start,
     SessionTime? End,
     bool? MonitoringEnabled = null,
-    bool? ObfuscationEnabled = null
+    bool? ObfuscationEnabled = null,
+    bool? BlockSuspiciousActions = null
 )
 {
     // An omitted limit keeps the current value. An explicit null removes the cap.

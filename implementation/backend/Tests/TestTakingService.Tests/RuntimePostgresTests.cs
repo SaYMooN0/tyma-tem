@@ -127,7 +127,7 @@ public sealed partial class RuntimePostgresTests
         var student = UserId.Create(scenario.Students[0]);
         var preparation = new SessionPreparationRequested(scenario.Session, 2, TestId.Create(scenario.Version),
             scenario.Teacher, "Test run", [], scenario.Students, null, null, null, new(ResultVisibilityMode.Visible),
-            MonitoringEnabled: false, ObfuscationEnabled: true);
+            MonitoringEnabled: false, ObfuscationEnabled: true, BlockSuspiciousActions: true);
         await scenario.Deliver((db, tx) => scenario.Runtime.Apply(preparation, db, tx, ct));
         await scenario.Deliver((db, tx) => scenario.Runtime.Apply(preparation, db, tx, ct));
         var stale = preparation with { SessionRevision = 1, MaxAttempts = 1, MonitoringEnabled = true };
@@ -142,6 +142,7 @@ public sealed partial class RuntimePostgresTests
             await Assert.That(view.MonitoringEnabled).IsFalse();
             await Assert.That(view.CanMonitor).IsFalse();
             await Assert.That(view.ObfuscationEnabled).IsTrue();
+            await Assert.That(view.BlockSuspiciousActions).IsTrue();
             await Assert.That(await scenario.Runtime.GetMonitoringWindow(id, student, scenario.Session, ct)).IsNull();
             _ = Value(await scenario.Runtime.Submit(id, student, ct));
             var review = Value(await scenario.Runtime.GetReview(id, student, ct));

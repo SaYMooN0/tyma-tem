@@ -33,7 +33,7 @@ public static class PublicationRules
         if (string.IsNullOrWhiteSpace(test.Name) || test.Name.Length > 200)
             issues.Add(new("name", "Укажите название от 1 до 200 символов."));
 
-        var ids = new HashSet<Guid>();
+        var scores = new Dictionary<Guid, decimal>();
         var questions = test.Questions ?? [];
         if (questions.Length is < 1 or > 100)
             issues.Add(new("questions", "Добавьте от 1 до 100 вопросов."));
@@ -45,12 +45,12 @@ public static class PublicationRules
             }
 
             var path = $"questions[{index}]";
-            if (question.QuestionId == Guid.Empty || !ids.Add(question.QuestionId))
+            if (question.QuestionId == Guid.Empty || !scores.TryAdd(question.QuestionId, question.MaxPoints))
                 issues.Add(new($"{path}.questionId", "Вопрос повторяется или повреждён. Добавьте его заново.", question.QuestionId));
             ValidateQuestion(question, path, test.Settings?.Navigation == NavigationMode.SharedAndControlled, issues);
         }
 
-        ValidateStructure(test.Structure ?? [], ids, issues);
+        ValidateStructure(test.Structure ?? [], scores, questions, issues);
         ValidateSettings(test.Settings, issues);
         if (issues.Count == 0 && JsonSerializer.SerializeToUtf8Bytes(test, AppJson.Options).Length > MaxSnapshotBytes)
             issues.Add(new("content", "Общий размер опубликованного теста превышает 2 МиБ."));
@@ -109,7 +109,7 @@ public static class PublicationRules
             !string.IsNullOrWhiteSpace(choice.Text) && choice.Text.Length <= 800);
     }
 
-    private static void ValidateStructure(QuestionSlot[] slots, HashSet<Guid> ids, List<PublicationIssue> issues) {
+    private static void ValidateStructure(QuestionSlot[] slots, Dictionary<Guid, decimal> scores, Question[] questions, List<PublicationIssue> issues) {
         if (slots.Length is < 1 or > 100) {
             issues.Add(new("structure", "Составьте вариант из 1–100 вопросов."));
             return;
@@ -122,14 +122,20 @@ public static class PublicationRules
                 issues.Add(new($"structure[{i}].slotId", "Позиция в тесте повторяется. Добавьте её заново."));
                 continue;
             }
-            if (slot.MaxPoints is <= 0 or > 10000)
-                issues.Add(new($"structure[{i}].maxPoints", "Укажите балл больше нуля и не больше 10 000."));
             if (slot.QuestionDurationSeconds is < 0 or > 86400)
                 issues.Add(new($"structure[{i}].questionDurationSeconds", "Ограничьте время на вопрос одними сутками."));
             var candidates = slot.QuestionIds ?? [];
             if (candidates.Length is < 1 or > 100 || (slot.Kind == SlotKind.Fixed && candidates.Length != 1)
-                || candidates.Distinct().Count() != candidates.Length || candidates.Any(id => !ids.Contains(id))) {
+                || candidates.Distinct().Count() != candidates.Length || candidates.Any(id => !scores.ContainsKey(id))) {
                 issues.Add(new($"structure[{i}].questionIds", "Выберите подходящие вопросы из теста."));
+            }
+            else if (slot.Kind == SlotKind.Random && candidates.Any(id => scores[id] != scores[candidates[0]])) {
+                issues.Add(new($"structure[{i}].questionIds", "Для случайного выбора нужны вопросы с одинаковым баллом."));
+            }
+            else if (slot.Filter is { } filter && (slot.Kind != SlotKind.Random ||
+                !candidates.ToHashSet().SetEquals(questions.Where(q => q is not null && q.MaxPoints == filter.Points &&
+                    (string.IsNullOrEmpty(filter.Category) || q.Category?.Trim() == filter.Category)).Select(q => q.QuestionId)))) {
+                issues.Add(new($"structure[{i}].questionIds", "Обновите выбор вопросов по фильтру."));
             }
         }
         if (!issues.Any(issue => issue.Path.StartsWith("structure[", StringComparison.Ordinal)) &&

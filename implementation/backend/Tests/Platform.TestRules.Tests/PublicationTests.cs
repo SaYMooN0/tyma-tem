@@ -85,12 +85,12 @@ public sealed class PublicationTests
     }
 
     [Test]
-    public async Task SlotOverridesFollowTheDrawThroughShuffleAndRespectDisabledTimers() {
+    public async Task QuestionScoresAndSlotTimersFollowTheDrawThroughShuffle() {
         var test = new TestContent("Mixed", Questions: [Question(First) with { QuestionDurationSeconds = 120 },
-            Question(Second), Question(Third)], Structure: [
+            Question(Second) with { MaxPoints = 4 }, Question(Third) with { MaxPoints = 4 }], Structure: [
                 new(Guid.NewGuid(), SlotKind.Fixed, [First], QuestionDurationSeconds: 0),
-                new(Guid.NewGuid(), SlotKind.Random, [Second, Third], 4, 25),
-                new(Guid.NewGuid(), SlotKind.Random, [Second, Third], 4, 25)
+                new(Guid.NewGuid(), SlotKind.Random, [Second, Third], QuestionDurationSeconds: 25),
+                new(Guid.NewGuid(), SlotKind.Random, [Second, Third], QuestionDurationSeconds: 25)
             ], Settings: new(NavigationMode.SharedAndControlled, AnswerOrder.Random));
 
         await Assert.That(PublicationRules.Check(test).Value).IsTypeOf<Ok>();
@@ -101,9 +101,9 @@ public sealed class PublicationTests
             await Assert.That(variant.Questions.Where(q => q.QuestionId != First)
                 .All(q => q.MaxScore == 4 && q.QuestionDurationSeconds == 25)).IsTrue();
         }
-        var invalid = test with { Structure = [new(Guid.NewGuid(), SlotKind.Fixed, [First], -1, 86401)] };
+        var invalid = test with { Structure = [new(Guid.NewGuid(), SlotKind.Random, [First, Second], QuestionDurationSeconds: 86401)] };
         var paths = PublicationRules.Validate(invalid).Select(issue => issue.Path).ToArray();
-        await Assert.That(paths).Contains("structure[0].maxPoints");
+        await Assert.That(paths).Contains("structure[0].questionIds");
         await Assert.That(paths).Contains("structure[0].questionDurationSeconds");
     }
 
@@ -170,6 +170,30 @@ public sealed class PublicationTests
             Settings: new());
 
         await Assert.That(PublicationRules.Validate(test).Any(issue => issue.Path == "content")).IsTrue();
+    }
+
+    [Test]
+    public async Task CategoryFilterMustIncludeExactlyTheMatchingQuestions() {
+        var slot = new QuestionSlot(Guid.NewGuid(), SlotKind.Random, [First, Second], Filter: new(5, "SQL"));
+        var test = new TestContent("Filter", Questions: [
+            Question(First) with { Category = "SQL", MaxPoints = 5 },
+            Question(Second) with { Category = "SQL", MaxPoints = 5 },
+            Question(Third) with { Category = "JS", MaxPoints = 5 }
+        ], Structure: [slot], Settings: new());
+        await Assert.That(PublicationRules.Check(test).Value).IsTypeOf<Ok>();
+        foreach (var ids in new Guid[][] { [First], [First, Second, Third] }) {
+            var wrong = test with { Structure = [slot with { QuestionIds = ids }] };
+            await Assert.That(PublicationRules.Validate(wrong).Any(issue => issue.Path == "structure[0].questionIds")).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task LegacySlotScoreCannotChangeTheQuestionScore() {
+        var slot = new QuestionSlot(Guid.NewGuid(), SlotKind.Fixed, [First]);
+        var json = AppJson.Write(slot).Replace("{", "{\"maxPoints\":99,");
+        var test = new TestContent("Score", Questions: [Question(First)],
+            Structure: [AppJson.Read<QuestionSlot>(json)], Settings: new());
+        await Assert.That(VariantGenerator.Generate(Test, Batch, 1, test)[0].Questions[0].MaxScore).IsEqualTo(1m);
     }
 
     private static Question Question(Guid id) {

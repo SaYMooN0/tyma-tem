@@ -75,7 +75,7 @@ internal static class SessionEndpoints
         }
         var command = new NewSession(testId, input.Name!.Trim(), groups ?? [],
             NormalizeStudents(input.StudentIds) ?? [], Utc(input.Start)!, Utc(input.End)!, input.MaxAttempts,
-            input.MonitoringEnabled, input.ObfuscationEnabled);
+            input.MonitoringEnabled, input.ObfuscationEnabled, input.BlockSuspiciousActions);
         try {
             return await store.Create(command, teacher.UserId, GetTest, ct) switch {
                 Ok<SessionDetails>(var created) => ApiSuccess.Created($"/sessions/{created.SessionId}", created),
@@ -96,7 +96,7 @@ internal static class SessionEndpoints
         if (errors.Count > 0) return Invalid(errors);
         if (await directory.Validate(groups, input.StudentIds, ct) is Err invalid) return ApiError.Result(invalid);
         var changes = new SessionChanges(input.Name?.Trim(), groups, NormalizeStudents(input.StudentIds),
-            Utc(input.Start), Utc(input.End), input.AttemptLimit, input.MonitoringEnabled, input.ObfuscationEnabled);
+            Utc(input.Start), Utc(input.End), input.AttemptLimit, input.MonitoringEnabled, input.ObfuscationEnabled, input.BlockSuspiciousActions);
         return Render(await store.Update(SessionId.Create(sessionId), teacher.UserId, changes, ct));
     }
 

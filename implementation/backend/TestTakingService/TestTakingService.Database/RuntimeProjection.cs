@@ -75,7 +75,7 @@ internal sealed partial class PostgresRuntime
         if (revision < row.DetailsRevision) return;
 
         SetDetails(row, revision, message.TestId.Value, message.SupervisorId, message.SessionName, message.GroupIds,
-            message.StudentIds, message.MaxAttempts, message.MonitoringEnabled, message.ObfuscationEnabled);
+            message.StudentIds, message.MaxAttempts, message.MonitoringEnabled, message.ObfuscationEnabled, message.BlockSuspiciousActions);
         ApplyTime(row, revision, message.StartsAt, message.EndsAt);
         await WriteRuntime(db, tx, row, ct);
     }
@@ -87,7 +87,7 @@ internal sealed partial class PostgresRuntime
         if (revision <= row.PreparedRevision || revision < row.DetailsRevision) return;
 
         SetDetails(row, revision, message.TestId.Value, message.SupervisorId, message.SessionName, message.GroupIds,
-            message.StudentIds, message.MaxAttempts, message.MonitoringEnabled, message.ObfuscationEnabled);
+            message.StudentIds, message.MaxAttempts, message.MonitoringEnabled, message.ObfuscationEnabled, message.BlockSuspiciousActions);
         ApplyTime(row, revision, message.StartsAt, message.EndsAt);
         row.PreparedRevision = revision;
         // TestCreated can lead schedule events, and the previous read joined the old version.
@@ -134,7 +134,7 @@ internal sealed partial class PostgresRuntime
     }
 
     private static void SetDetails(RuntimeRow row, int revision, Guid version, Guid supervisor, string name, string[] groups,
-        Guid[] students, int? limit, bool monitoringEnabled, bool obfuscationEnabled) {
+        Guid[] students, int? limit, bool monitoringEnabled, bool obfuscationEnabled, bool blockSuspiciousActions) {
         row.DetailsRevision = revision;
         row.TestVersionId = version;
         row.SupervisorId = supervisor;
@@ -144,6 +144,7 @@ internal sealed partial class PostgresRuntime
         row.MaxAttempts = limit;
         row.MonitoringEnabled = monitoringEnabled;
         row.ObfuscationEnabled = obfuscationEnabled;
+        row.BlockSuspiciousActions = blockSuspiciousActions;
     }
 
     private static void ApplyTime(RuntimeRow row, int revision, DateTimeOffset? start, DateTimeOffset? end) {

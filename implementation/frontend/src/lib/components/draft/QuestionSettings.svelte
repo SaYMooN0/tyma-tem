@@ -8,13 +8,14 @@
 
   interface Props {
     question: Question;
+    categories: string[];
     managed: boolean;
     duplicate: () => void;
     disabled: boolean;
     atLimit: boolean;
     remove: () => void;
   }
-  let { question = $bindable(), managed, remove, duplicate, disabled, atLimit }: Props = $props();
+  let { categories, question = $bindable(), managed, remove, duplicate, disabled, atLimit }: Props = $props();
   let confirmation: Dialog;
   let next = $state<Question>();
   function updateKind(select: HTMLSelectElement) {
@@ -27,6 +28,7 @@
       confirmation.open();
     } else question = updated;
   }
+  const listId = $props.id();
   const invalid = $derived(question.maxPoints <= 0 || question.maxPoints > 10000);
 </script>
 
@@ -37,8 +39,23 @@
       {#each kinds as item}<option value={item}>{questionKinds[item]}</option>{/each}
     </select>
   </label>
+  <label class="category">
+    <span>Категория</span>
+    <input
+      list={listId}
+      placeholder="Выбрать или создать"
+      maxlength="100"
+      value={question.category ?? ""}
+      oninput={(e) => (question.category = e.currentTarget.value || null)}
+      onchange={(e) => (question.category = e.currentTarget.value.trim() || null)}
+    />
+  </label>
+  <datalist id={listId}
+    >{#each categories as name}<option value={name}></option>{/each}</datalist
+  >
   <label class="score"
-    ><span class="long">Максимальный балл</span><span class="short">Балл</span><input
+    ><span>Баллы</span>
+    <input
       aria-label="Максимальный балл"
       type="number"
       step="any"
@@ -105,40 +122,53 @@
 
 <style>
   header,
-  .actions,
-  label {
+  .actions {
     display: flex;
     align-items: center;
+    gap: 0.875rem;
   }
   header {
-    gap: 1.5rem;
-    min-height: 4.75rem;
-    padding-block: 0.75rem;
-    white-space: nowrap;
     flex-wrap: wrap;
+    padding: 1rem 0;
   }
   label {
-    gap: 0.625rem;
+    display: grid;
+    gap: 0.35rem;
+    font-size: 0.8125rem;
+    color: var(--muted);
+    font-weight: 550;
+    min-width: 0;
   }
+  label:first-child {
+    width: 14rem;
+  }
+  .category {
+    flex: 1 1 12rem;
+    max-width: 19rem;
+  }
+  input,
   select {
-    width: 13.5rem;
+    width: 100%;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: var(--text);
   }
   .score {
-    position: relative;
+    width: 6rem;
   }
   .score input {
-    width: 6rem;
     text-align: center;
+    font-weight: 650;
+    color: var(--primary);
+    background: var(--primary-tint);
   }
   .score small {
-    position: absolute;
-    top: 100%;
-    right: 0;
     font-size: 0.75rem;
   }
   .actions {
     margin-left: auto;
     gap: 0.25rem;
+    align-self: end;
   }
   button[title] {
     width: 2.5rem;
@@ -152,51 +182,30 @@
   }
   button.remove:enabled:hover {
     color: var(--danger);
-    background: color-mix(in srgb, var(--danger) 6%, var(--surface));
   }
-  .short {
-    display: none;
-  }
-  @container (width < 76rem) {
-    header {
-      gap: 0.875rem;
-    }
-    label {
-      gap: 0.375rem;
-    }
-    .long {
-      display: none;
-    }
-    .short {
-      display: inline;
-    }
-    select {
-      width: 12.625rem;
-    }
-  }
-  @container (width < 45rem) {
+  @container (width<41rem) {
     header {
       gap: 0.5rem;
-      min-height: 3.5rem;
-      padding-block: 0.5rem;
+      padding: 0.625rem 0;
     }
-    .score input {
-      width: 4.75rem;
+    label:first-child {
+      flex: 1 1 60%;
     }
-    .score:has(small) {
-      margin-bottom: 1.125rem;
-    }
-  }
-  @container (width < 30rem) {
-    header :global(.timer) {
+    .score {
+      width: 5rem;
       order: 1;
     }
-    header > label:first-child {
-      flex: 1 1 100%;
-      justify-content: space-between;
+    .category {
+      order: 2;
+      max-width: none;
+      flex: 1 1 55%;
     }
-    .score input {
-      width: 6rem;
+    .actions {
+      order: 3;
+    }
+    header :global(.timer) {
+      order: 4;
+      flex-basis: 100%;
     }
   }
 </style>
