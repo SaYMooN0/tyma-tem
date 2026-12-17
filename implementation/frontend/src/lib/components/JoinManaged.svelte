@@ -129,17 +129,17 @@
     text-wrap: balance;
     overflow-wrap: anywhere;
   }
-  @container (width < 63rem) {
+  @container (width < 41rem) {
     form {
       width: min(34rem, 100cqi);
-      padding-top: 1rem;
+      padding-top: 0;
     }
   }
   @container (width < 34rem) {
     form {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-rows: auto minmax(1.25rem, auto);
+
       max-width: 24rem;
     }
     .field {
@@ -151,10 +151,10 @@
       line-height: 1.25rem;
     }
   }
-  @container (width >= 63rem) {
+  @container (width >= 41rem) {
     .field-error {
       order: -1;
-      max-width: min(14rem, 100cqi - 54rem);
+      max-width: min(14rem, 100cqi - 30rem);
       margin-right: 0.25rem;
       text-align: right;
     }

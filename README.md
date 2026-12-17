@@ -2,7 +2,7 @@
 
 Преподаватель собирает тест из вопросов, публикует его и назначает проведение группе. Во время тестирования можно следить за прогрессом студентов, а после завершения — проверить ответы и выгрузить результаты.
 
-[Открыть платформу](https://tthack.gray-advantage.ru) · [Инструкция по запуску](implementation/README.md#запуск) · [Обзор интерфейса](implementation/docs/ux-review.md)
+[Открыть платформу](https://tthack.gray-advantage.ru) · [Инструкция по запуску](implementation/README.md#запуск) · [Обзор интерфейса](implementation/docs/ux-review.md) · [Нагрузочные испытания](implementation/docs/load-testing.md) · [Проверка сценариев](workflow/README.md)
 
 ## Локальный запуск
 

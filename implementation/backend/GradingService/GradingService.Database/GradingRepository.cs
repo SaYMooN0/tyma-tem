@@ -25,7 +25,7 @@ internal sealed class GradingRepository(PlatformDatabase database, TimeProvider 
     }
 
     public async Task<ErrOr<GradingCard>> Save(AttemptId attemptId, UserId supervisorId,
-        IReadOnlyCollection<ManualGrade> grades, CancellationToken ct) {
+        IReadOnlyCollection<ManualGrade> grades, int revision, CancellationToken ct) {
         await using var db = await database.Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         var row = await db.QuerySingleOrDefaultAsync<CardRow>(new CommandDefinition(ReadCardSql + " FOR UPDATE",
@@ -34,7 +34,7 @@ internal sealed class GradingRepository(PlatformDatabase database, TimeProvider 
             return GradingErrors.NotFound;
 
         var card = row.ToCard();
-        return card.Work.Apply(grades, time.GetUtcNow()) switch {
+        return card.Work.Apply(grades, revision, time.GetUtcNow()) switch {
             Err error => error,
             Ok<GradingWork> reviewed => await SaveReviewedWork(db, tx, card, reviewed.Value, ct)
         };

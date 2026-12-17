@@ -27,6 +27,10 @@ internal static class AttemptEndpoints
     internal static void MapAttempts(this WebApplication app) {
         app.MapGet("/internal/attempts/{attemptId:guid}/monitoring", GetWindow);
         var attempts = app.MapGroup("/attempts").RequireAuthorization("Student");
+        attempts.AddEndpointFilter(async (context, next) => {
+            context.HttpContext.Response.Headers.CacheControl = "private, no-store";
+            return await next(context);
+        });
         attempts.MapPost("/start", Start);
         attempts.MapGet("/{attemptId:guid}", Get);
         attempts.MapGet("/{attemptId:guid}/attachments/{objectKey:guid}", GetAttachment);
@@ -35,12 +39,12 @@ internal static class AttemptEndpoints
         attempts.MapPost("/{attemptId:guid}/submit", Submit);
     }
 
-    private static async Task<IResult> GetWindow(Guid attemptId, Guid studentId, Guid sessionId, HttpContext http,
+    private static async Task<IResult> GetWindow(Guid attemptId, Guid studentId, Guid sessionId, bool? includeQuestions, HttpContext http,
         IConfiguration config, IAttempts store, CancellationToken ct) {
         if (!http.HasInternalAccess(config))
             return ApiError.Result(403, "internal_only", "Служебный маршрут.");
         if (attemptId == Guid.Empty || studentId == Guid.Empty) return ApiError.Result(RuntimeErrors.NotFound);
-        var window = await store.GetMonitoringWindow(AttemptId.Create(attemptId), UserId.Create(studentId), sessionId, ct);
+        var window = await store.GetMonitoringWindow(AttemptId.Create(attemptId), UserId.Create(studentId), sessionId, ct, includeQuestions ?? true);
         return window is null ? ApiError.Result(RuntimeErrors.NotFound) : ApiSuccess.Ok(window);
     }
 
@@ -51,13 +55,14 @@ internal static class AttemptEndpoints
             return ApiError.Result(RuntimeErrors.InvalidKey);
         if (request.SessionId == Guid.Empty) return ApiError.Result(RuntimeErrors.NotFound);
         if (http.GetUserCtx() is not StudentUserCtx student) return ApiError.Result(RuntimeErrors.NotFound);
-        return Render(await store.Start(request.SessionId, student.UserId, key, ct), student.UserId, tokens, true);
+        return Render(await store.Start(request.SessionId, student.UserId, key, ct, Requested(http)), student.UserId, tokens, true);
     }
 
     private static async Task<IResult> Get(Guid attemptId, HttpContext http, IAttempts store, PlatformTokens tokens, CancellationToken ct) {
         if (attemptId == Guid.Empty) return ApiError.Result(RuntimeErrors.NotFound);
         if (http.GetUserCtx() is not StudentUserCtx student) return ApiError.Result(RuntimeErrors.NotFound);
-        return Render(await store.GetReview(AttemptId.Create(attemptId), student.UserId, ct), student.UserId, tokens, true, true);
+        return Render(await store.GetReview(AttemptId.Create(attemptId), student.UserId, ct, Requested(http)),
+            student.UserId, tokens, true, true);
     }
 
     private static async Task<IResult> GetAttachment(Guid attemptId, Guid objectKey, HttpContext http, IAttempts store,
@@ -78,7 +83,15 @@ internal static class AttemptEndpoints
         IAttempts store, PlatformTokens tokens, CancellationToken ct) {
         if (attemptId == Guid.Empty) return ApiError.Result(RuntimeErrors.NotFound);
         if (http.GetUserCtx() is not StudentUserCtx student) return ApiError.Result(RuntimeErrors.NotFound);
-        return Render(await store.Save(AttemptId.Create(attemptId), questionId, student.UserId, request.Answer, ct), student.UserId, tokens);
+        var result = await store.Save(AttemptId.Create(attemptId), questionId, student.UserId, request.Answer, ct);
+        if (Requested(http) != Delivery.Plain && result is Ok<AttemptView> accepted) {
+            var view = accepted.Value;
+            // Renew only after a successful authenticated write. Idle clients can still read their attempt.
+            var renew = http.Request.Query["renewMonitoring"] == "true" && view.CanMonitor && view.MonitoringEnabled;
+            var monitoringToken = renew ? tokens.IssueMonitoring(view.AttemptId, view.SessionId, student.UserId.Value) : null;
+            return ApiSuccess.Ok(new { view.AnsweredCount, view.AnsweredPositions, view.ServerTime, monitoringToken });
+        }
+        return Render(result, student.UserId, tokens);
     }
 
     private static async Task<IResult> Move(Guid attemptId, PositionRequest request, HttpContext http, IAttempts store,
@@ -86,7 +99,8 @@ internal static class AttemptEndpoints
         if (attemptId == Guid.Empty) return ApiError.Result(RuntimeErrors.NotFound);
         if (request.Position is not int position) return ApiError.Result(RuntimeErrors.InvalidPosition);
         if (http.GetUserCtx() is not StudentUserCtx student) return ApiError.Result(RuntimeErrors.NotFound);
-        return Render(await store.Move(AttemptId.Create(attemptId), student.UserId, position, ct), student.UserId, tokens);
+        var delivery = Requested(http) == Delivery.Plain ? Delivery.Plain : Delivery.Key;
+        return Render(await store.Move(AttemptId.Create(attemptId), student.UserId, position, ct, delivery), student.UserId, tokens);
     }
 
     private static async Task<IResult> Submit(Guid attemptId, HttpContext http, IAttempts store, PlatformTokens tokens, CancellationToken ct) {
@@ -94,6 +108,10 @@ internal static class AttemptEndpoints
         if (http.GetUserCtx() is not StudentUserCtx student) return ApiError.Result(RuntimeErrors.NotFound);
         return Render(await store.Submit(AttemptId.Create(attemptId), student.UserId, ct), student.UserId, tokens);
     }
+
+    internal static Delivery Requested(HttpContext http) =>
+        http.Request.Query["preload"] != "true" ? Delivery.Plain :
+        http.Request.Query["cached"] == "true" ? Delivery.Key : Delivery.Preload;
 
     private static IResult Render(ErrOr<AttemptView> result, UserId student, PlatformTokens tokens, bool issueToken = false,
         bool allowBuffered = false) =>

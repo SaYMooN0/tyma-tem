@@ -9,6 +9,7 @@
 
   let { token, cancelled }: { token: string; cancelled?: () => void } = $props();
   let dialog: { open: () => void; close: () => void };
+  const id = $props.id();
   let input: HTMLInputElement;
   let name = $state("");
   let error = $state("");
@@ -25,7 +26,7 @@
   function close() {
     if (!busy) dialog.close();
   }
-  async function create() {
+  async function create(importing = false) {
     if (busy) return;
     const validName = name.trim();
     if (!validName || validName.length > 200) {
@@ -44,7 +45,7 @@
       }
       created = true;
       dialog.close();
-      await goto("/drafts/" + result.draftTestId);
+      await goto("/drafts/" + result.draftTestId + (importing ? "?tab=questions&import=json" : ""));
     } catch {
       error = "Не удалось создать тест. Повторите попытку.";
     } finally {
@@ -74,19 +75,20 @@
         ><Icon data={Cancel01Icon} size={20} /></button
       >
     </div>
-    <label for="draft-name">Введите название теста</label>
+    <label for={id}>Введите название теста</label>
     <input
-      id="draft-name"
+      {id}
       bind:this={input}
       bind:value={name}
       maxlength="200"
       aria-invalid={!!error}
-      aria-describedby={error ? "draft-name-error" : undefined}
+      aria-describedby={error ? id + "-error" : undefined}
       oninput={() => (error = "")}
     />
-    {#if error}<p id="draft-name-error" role="alert" class="error">{error}</p>{/if}
+    {#if error}<p id={id + "-error"} role="alert" class="error">{error}</p>{/if}
     <div class="line actions">
       <button type="button" disabled={busy} onclick={close}>Отмена</button>
+      <button type="button" disabled={busy} onclick={() => create(true)}>Импорт JSON</button>
       <button class="primary" type="submit" disabled={busy}>{busy ? "Создаём…" : "Создать тест"}</button>
     </div>
   </form>
@@ -94,6 +96,7 @@
 
 <style>
   .actions {
+    flex-wrap: wrap;
     justify-content: flex-end;
   }
 </style>

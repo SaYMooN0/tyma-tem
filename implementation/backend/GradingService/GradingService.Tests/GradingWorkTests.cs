@@ -17,11 +17,11 @@ public sealed class GradingWorkTests
         await Assert.That(work.Grade).IsNull();
         var grades = new[] { new ManualGrade(question.QuestionId, 4m) };
 
-        var updated = Reviewed(work.Apply(grades, Now));
+        var updated = Reviewed(work.Apply(grades, work.Revision, Now));
         await Assert.That(updated.Grade?.Score).IsEqualTo(4m);
         await Assert.That(updated.Grade?.Version).IsEqualTo(1);
 
-        var repeated = Reviewed(updated.Apply(grades, Now.AddMinutes(1)));
+        var repeated = Reviewed(updated.Apply(grades, work.Revision, Now.AddMinutes(1)));
         await Assert.That(repeated).IsSameReferenceAs(updated);
     }
 
@@ -31,8 +31,8 @@ public sealed class GradingWorkTests
         var work = Create(question);
         var questionId = question.QuestionId;
 
-        var first = Reviewed(work.Apply([new(questionId, 4m)], Now));
-        var corrected = Reviewed(first.Apply([new(questionId, 5m)], Now.AddMinutes(1)));
+        var first = Reviewed(work.Apply([new(questionId, 4m)], work.Revision, Now));
+        var corrected = Reviewed(first.Apply([new(questionId, 5m)], first.Revision, Now.AddMinutes(1)));
 
         await Assert.That(corrected.Grade?.Version).IsEqualTo(2);
         await Assert.That(corrected.Grade?.Score).IsEqualTo(5m);
@@ -43,7 +43,7 @@ public sealed class GradingWorkTests
         var question = QuestionScoringTests.Create(QuestionType.FreeInput, GradingMode.Manual, "answer");
         var work = Create(question);
 
-        await Assert.That(work.Apply([new(question.QuestionId, 7m)], Now) is Err { Code: "invalid_question_grades" }).IsTrue();
+        await Assert.That(work.Apply([new(question.QuestionId, 7m)], work.Revision, Now) is Err { Code: "invalid_question_grades" }).IsTrue();
         await Assert.That(work.Grade).IsNull();
         await Assert.That((work.Points).Single()).IsNull();
     }

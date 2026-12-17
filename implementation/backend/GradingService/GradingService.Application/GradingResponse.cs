@@ -11,6 +11,7 @@ internal sealed record GradingResponse(
     TestId TestId,
     Guid SupervisorId,
     int AttemptNumber,
+    int Revision,
     DateTimeOffset FinishedAt,
     GradingQuestionResponse[] Questions,
     PublishedGrade? Grade,
@@ -28,7 +29,7 @@ internal sealed record GradingResponse(
         }).ToArray();
 
         return new(submission.AttemptId, submission.SessionId, submission.StudentId, submission.TestId,
-            submission.SupervisorId, submission.AttemptNumber, submission.FinishedAt, questions, card.Work.Grade,
+            submission.SupervisorId, submission.AttemptNumber, card.Work.Revision, submission.FinishedAt, questions, card.Work.Grade,
             card.Monitoring);
     }
 }

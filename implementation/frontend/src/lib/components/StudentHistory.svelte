@@ -1,57 +1,76 @@
 <script lang="ts">
   import { LiveList } from "$lib/ts/live-list.svelte";
   import { page } from "$app/state";
+  import { changeQuery } from "$lib/ts/navigation";
+  import StatusLabel from "./StatusLabel.svelte";
   import { localTime } from "$lib/api";
   import { failureText } from "$lib/ts/backend-result";
   import { ApiResultsService as results, type StudentResult } from "$lib/ts/backend/results";
   import { ApiTestTakingService as taking, type Attempt } from "$lib/ts/backend/test-taking";
-  import { ArrowLeft02Icon, ArrowRight02Icon, ReloadIcon } from "$lib/icons/ui";
+  import { ArrowLeft02Icon, ArrowRight02Icon } from "$lib/icons/ui";
   import Icon from "./Icon.svelte";
   import AttemptReview from "./history/AttemptReview.svelte";
-  import { points, resultTitle, sessionLabel, statuses } from "./history/review";
+  import { historyRows, points, resultTitle, sessionLabel, statuses } from "./history/review";
 
   let { token }: { token: string } = $props();
-  const history = new LiveList<StudentResult>((signal) => results.history(fetch, token, signal), 3500);
+  const history = new LiveList<StudentResult>((signal) => results.history(fetch, token, signal), 8000);
   const selectedSession = $derived(page.url.searchParams.get("session"));
   const attemptId = $derived(page.url.searchParams.get("attempt"));
-  const rows = $derived(history.items?.filter((row) => !selectedSession || row.sessionId === selectedSession));
-  const listUrl = $derived(selectedSession ? "/history?session=" + encodeURIComponent(selectedSession) : "/history");
+  const query = $derived(page.url.searchParams.get("q") ?? "");
+  const rows = $derived(history.items && historyRows(history.items, selectedSession, query));
+  const listUrl = $derived.by(() => {
+    const params = new URLSearchParams(page.url.search);
+    params.delete("attempt");
+    return "/history" + (params.size ? "?" + params : "");
+  });
   let returnTo: { id: string; top: number; list: string } | undefined;
   let details = $state.raw<Attempt>();
   let detailsError = $state("");
   let detailsController: AbortController | undefined;
-  let loadingDetails = $state(false);
-  let refreshing = $state(false);
-  const summary = $derived(history.items?.find((row) => row.sessionId === details?.sessionId));
 
-  async function refresh() {
-    refreshing = true;
-    if (attemptId) void loadDetails(attemptId);
-    await history.refresh();
-    refreshing = false;
-  }
+  const summary = $derived(history.items?.find((row) => row.sessionId === details?.sessionId));
 
   async function loadDetails(id: string) {
     detailsController?.abort();
     detailsController = new AbortController();
     const { signal } = detailsController;
-    loadingDetails = true;
+
     detailsError = "";
-    const result = await taking.attempt(fetch, token, encodeURIComponent(id), signal);
+    const result = await taking.attempt(
+      fetch,
+      token,
+      encodeURIComponent(id),
+      AbortSignal.any([signal, AbortSignal.timeout(15000)])
+    );
     if (signal.aborted) return;
-    loadingDetails = false;
+
     if (!result.isOk) detailsError = failureText(result);
     else if (!result.finishedAt) detailsError = "Разбор откроется после завершения попытки.";
+    else if (result.attemptId !== id) detailsError = "Сервер вернул другую попытку.";
     else details = result;
   }
 
   $effect(() => {
     details = undefined;
     if (attemptId) {
-      void loadDetails(attemptId);
-      return () => detailsController?.abort();
+      const id = attemptId;
+      // Правильные ответы могут открыться по времени независимо от баллов.
+      const refresh = () => {
+        if (!document.hidden) void loadDetails(id);
+      };
+      const timer = window.setInterval(refresh, 60000);
+      window.addEventListener("online", refresh);
+      document.addEventListener("visibilitychange", refresh);
+      refresh();
+      return () => {
+        window.removeEventListener("online", refresh);
+        document.removeEventListener("visibilitychange", refresh);
+        clearInterval(timer);
+        detailsController?.abort();
+      };
     }
-    loadingDetails = false;
+
+    if (!returnTo) window.scrollTo(0, 0);
     if (returnTo?.list === listUrl) {
       const { id, top } = returnTo;
       returnTo = undefined;
@@ -76,13 +95,23 @@
     {:else}
       <h1>Результаты</h1>
     {/if}
-    <button onclick={refresh} disabled={refreshing || loadingDetails}
-      ><Icon data={ReloadIcon} />{refreshing || (loadingDetails && details) ? "Обновляем…" : "Обновить"}</button
-    >
+    {#if !attemptId && !selectedSession}
+      <input
+        type="search"
+        aria-label="Поиск результатов"
+        placeholder="Сессия или тест"
+        value={query}
+        oninput={(event) => void changeQuery("q", event.currentTarget.value)}
+      />
+    {/if}
   </header>
-  {#if history.error}<p class="error" role="alert">{history.error}</p>{/if}
+  {#if history.error}<p class="error" role="alert">
+      {history.error} <button onclick={() => history.refresh()}>Повторить</button>
+    </p>{/if}
   {#if attemptId}
-    {#if detailsError}<p class="error" role="alert">{detailsError}</p>{/if}
+    {#if detailsError}<p class="error" role="alert">
+        {detailsError} <button onclick={() => loadDetails(attemptId!)}>Повторить</button>
+      </p>{/if}
     {#if details && details.attemptId === attemptId}
       {#key details.attemptId}
         <AttemptReview {details} {summary} {token} />
@@ -105,32 +134,37 @@
               {#if sessionLabel(row)}<p class="quiet">{sessionLabel(row)}</p>{/if}
               {#if row.attempts.length}
                 {#if !row.resultsVisible}
-                  <p class="quiet">Итог скрыт</p>
+                  <p class="quiet">Баллы скрыты</p>
                 {:else if row.grade}
-                  <p class="total numeric">Итог {points(row.grade)}</p>
+                  <p class="total numeric">Итог · {points(row.grade)}</p>
+                  {#if row.attempts.length > 1}<small
+                      >{row.overridden ? "Попытку выбрал преподаватель" : "Лучшая из проверенных попыток"}</small
+                    >{/if}
+                {:else}
+                  <p class="quiet">Итог появится после проверки</p>
                 {/if}
               {/if}
             </div>
             <div class="attempts">
               {#each row.attempts as attempt (attempt.attemptId)}
-                {@const selected =
-                  row.resultsVisible && row.selectedAttemptId === attempt.attemptId && row.attempts.length > 1}
-                <div class="attempt">
+                {@const selected = row.resultsVisible && row.selectedAttemptId === attempt.attemptId}
+                <div class="attempt" class:selected>
                   <div>
                     № {attempt.attemptNumber ?? "—"}
-                    {#if selected}<p class="quiet">В зачёте</p>{/if}
+                    {#if selected}<strong class="credit">В зачёте</strong>{/if}
                   </div>
                   <time class="numeric" datetime={attempt.finishedAt ?? undefined}>{localTime(attempt.finishedAt)}</time
                   >
-                  <span class:graded={attempt.status === "Graded"} class:pending={attempt.status === "Pending"}
-                    >{statuses[attempt.status] ?? attempt.status}</span
+                  <StatusLabel
+                    tone={!row.resultsVisible ? "neutral" : attempt.status === "Graded" ? "complete" : "pending"}
+                    >{row.resultsVisible ? (statuses[attempt.status] ?? attempt.status) : "Сдано"}</StatusLabel
                   >
                   <strong class="numeric">{row.resultsVisible && attempt.grade ? points(attempt.grade) : "—"}</strong>
                   {#if attempt.finishedAt}
                     <a
                       class="button"
                       id={attempt.attemptId}
-                      href={listUrl + (selectedSession ? "&" : "?") + "attempt=" + attempt.attemptId}
+                      href={listUrl + (listUrl.includes("?") ? "&" : "?") + "attempt=" + attempt.attemptId}
                       aria-label={"Открыть ответы · " + resultTitle(row) + " · Попытка №" + attempt.attemptNumber}
                       onclick={() => (returnTo = { id: attempt.attemptId, top: window.scrollY, list: listUrl })}
                       >Ответы <Icon data={ArrowRight02Icon} size={16} /></a
@@ -144,13 +178,14 @@
           </section>
         {/each}
       </div>
-    {:else}<p class="quiet">Результатов пока нет</p>{/if}
+    {:else}<p class="quiet">{query ? "По этому запросу результатов нет." : "Результатов пока нет."}</p>{/if}
   {:else if !history.error}<p role="status">Загрузка результатов…</p>{/if}
 </section>
 
 <style>
   .stack {
     container-type: inline-size;
+    grid-template-columns: minmax(0, 1fr);
     gap: clamp(1rem, 3vw, 1.5rem);
   }
   .back {
@@ -226,11 +261,19 @@
   time {
     font-size: 0.9375rem;
   }
-  .graded {
-    color: var(--success);
+  .credit {
+    display: block;
+    font-size: 0.8125rem;
+    color: var(--primary);
   }
-  .pending {
-    color: var(--warning);
+  input[type="search"] {
+    width: min(20rem, 100%);
+  }
+  .selected {
+    background: var(--editor-surface);
+  }
+  .total {
+    color: var(--success);
   }
   @media (prefers-reduced-motion: no-preference) {
     .attempt,
@@ -261,7 +304,7 @@
     }
   }
 
-  @container (width < 37rem) {
+  @container (width < 42rem) {
     h1 {
       font-size: 1.5rem;
     }
@@ -293,9 +336,7 @@
       color: var(--muted);
       font-size: 0.875rem;
     }
-    .attempt > span {
-      font-size: 0.875rem;
-    }
+
     .button {
       white-space: nowrap;
       padding-inline: 0.75rem;

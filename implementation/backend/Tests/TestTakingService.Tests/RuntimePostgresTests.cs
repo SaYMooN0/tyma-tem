@@ -21,7 +21,7 @@ using TestTakingService.Database;
 
 namespace Platform.Tests;
 
-public sealed class RuntimePostgresTests
+public sealed partial class RuntimePostgresTests
 {
     [Test]
     public async Task ParallelStartsShareOneAttemptAndEmptyPoolPersistsTwoSpares() {
@@ -483,7 +483,11 @@ public sealed class RuntimePostgresTests
             }
             Generator = new VariantHandler(Version, Test);
             http = new HttpClient(Generator) { BaseAddress = new Uri("http://tests-storage") };
-            Runtime = new PostgresRuntime(Db, new TestStorageClient(http), Clock);
+            Runtime = FreshRuntime();
+        }
+
+        public PostgresRuntime FreshRuntime() {
+            return new PostgresRuntime(Db, new TestStorageClient(http), Clock);
         }
 
         public static async Task<Scenario> Create(CorrectAnswersVisibilityMode visibility = CorrectAnswersVisibilityMode.Never,
@@ -532,6 +536,7 @@ public sealed class RuntimePostgresTests
         }
 
         public async ValueTask DisposeAsync() {
+            Runtime.Dispose();
             await Db.DisposeAsync();
             http.Dispose();
             await using var db = new NpgsqlConnection(connection);

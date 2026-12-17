@@ -22,5 +22,8 @@ public sealed record AttemptView(
     bool MonitoringEnabled = true,
     bool ObfuscationEnabled = false,
     DateTimeOffset? QuestionDeadline = null,
-    int[]? AnsweredPositions = null
+    int[]? AnsweredPositions = null,
+    bool BlockSuspiciousActions = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] byte[][]? Preload = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QuestionUnlock? Unlock = null
 );

@@ -35,14 +35,24 @@ export class LiveList<T> {
     this.stop();
     this.#controller = new AbortController();
     const { signal } = this.#controller;
-    const result = await this.#read(signal);
+    const result = await this.#read(AbortSignal.any([signal, AbortSignal.timeout(20000)]));
     if (signal.aborted) return;
     if (!result.isOk) this.state = { stateName: "error", message: failureText(result), previous: this.items };
     else this.state = result.items.length ? { stateName: "loaded", items: result.items } : { stateName: "empty" };
     this.#timer = window.setTimeout(() => void this.refresh(), this.#period);
   }
   start() {
-    void this.refresh();
-    return () => this.stop();
+    const resume = () => {
+      if (document.hidden) this.stop();
+      else void this.refresh();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    resume();
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+      this.stop();
+    };
   }
 }

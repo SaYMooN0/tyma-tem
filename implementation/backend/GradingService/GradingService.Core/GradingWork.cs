@@ -7,7 +7,8 @@ namespace GradingService.Core;
 public sealed record GradingWork(
     GradingSubmission Submission,
     decimal?[] Points,
-    PublishedGrade? Grade
+    PublishedGrade? Grade,
+    int Revision = 0
 )
 {
     public static GradingWork Create(GradingSubmission submission, DateTimeOffset now) {
@@ -15,7 +16,7 @@ public sealed record GradingWork(
         return new GradingWork(submission, points, Publish(submission.Questions, points, 1, now));
     }
 
-    public ErrOr<GradingWork> Apply(IReadOnlyCollection<ManualGrade> grades, DateTimeOffset now) {
+    public ErrOr<GradingWork> Apply(IReadOnlyCollection<ManualGrade> grades, int revision, DateTimeOffset now) {
         if (grades.Count == 0) {
             return GradingErrors.InvalidGrades("Укажите хотя бы один ручной балл.");
         }
@@ -45,13 +46,16 @@ public sealed record GradingWork(
         }
 
         if (errors.Count > 0) return new Err(ErrKind.Validation, "invalid_question_grades", "Проверьте баллы.", errors);
-        if (points.SequenceEqual(Points)) {
+        // Повтор после потери подтверждения безопасен, если ничего не меняет.
+        if (revision <= Revision && points.SequenceEqual(Points)) {
             return new Ok<GradingWork>(this);
         }
 
+        if (revision != Revision) return GradingErrors.Conflict;
+
         var gradeVersion = checked((Grade?.Version ?? 0) + 1);
         var gradeAfterReview = Publish(Submission.Questions, points, gradeVersion, now);
-        return new Ok<GradingWork>(new GradingWork(Submission, points, gradeAfterReview));
+        return new Ok<GradingWork>(new GradingWork(Submission, points, gradeAfterReview, checked(Revision + 1)));
     }
 
     private static PublishedGrade? Publish(

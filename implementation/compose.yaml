@@ -1,7 +1,10 @@
 name: tthack-platform
 
 x-backend-environment: &backend-environment
-  ConnectionStrings__Postgres: Host=postgres;Database=platform;Username=platform;Password=${POSTGRES_PASSWORD:-tthack-local-db};Maximum Pool Size=20
+  ConnectionStrings__Postgres: Host=postgres;Database=platform;Username=platform;Password=${POSTGRES_PASSWORD:-tthack-local-db};Maximum Pool Size=20;Max Auto Prepare=64
+  # Keep warnings/errors, avoid serializing request URLs and student identifiers per heartbeat.
+  Logging__LogLevel__Microsoft: Warning
+  Logging__LogLevel__System: Warning
   Kafka__BootstrapServers: kafka:9092
   Auth__PublicKeyPath: /keys/access.pem
 
@@ -24,6 +27,11 @@ x-backend: &backend
   volumes:
     - public-keys:/keys:ro
   restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
   healthcheck: &backend-health
     test: [CMD, curl, --fail, --silent, http://127.0.0.1:8080/health/ready]
     interval: 5s

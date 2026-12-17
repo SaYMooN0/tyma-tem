@@ -30,6 +30,17 @@ internal static class RuntimeEndpoints
         sessions.MapGet("/runtime", Runtime);
         sessions.MapGet("/events", SseEndpoint.Stream);
         var commands = sessions.MapGroup("").RequireAuthorization("Teacher");
+        commands.MapGet("/timeline", async (Guid sessionId, Guid? attemptId, DateTimeOffset? after, int? known, HttpContext http,
+            IRuntimeQueries source, CancellationToken ct) => {
+            if (http.GetUserCtx() is not TeacherUserCtx teacher) return ApiError.Result(RuntimeErrors.NotFound);
+            return await source.Timeline(sessionId, teacher.UserId, attemptId, ct, after, known) switch {
+                Ok<IReadOnlyList<TimelineEntry>> list when after.HasValue => ApiSuccess.Ok(new {
+                    items = list.Value, delta = list.Value.Count == 0 || list.Value[0].At > after.Value
+                }),
+                Ok<IReadOnlyList<TimelineEntry>> list => ApiSuccess.Items(list.Value),
+                Err error => ApiError.Result(error)
+            };
+        });
         commands.MapPost("/runs", (Guid sessionId, HttpContext http, IRuntimeCommands store, CancellationToken ct) =>
             Change(sessionId, new(RunAction.Start, RequestKey: ReadKey(http)), http, store, ct));
         commands.MapPost("/runs/{runId:guid}/finish", (Guid sessionId, Guid runId, HttpContext http,
@@ -51,7 +62,8 @@ internal static class RuntimeEndpoints
     private static async Task<IResult> Runtime(Guid sessionId, HttpContext http, IRuntimeQueries source, CancellationToken ct) =>
         http.GetUserCtx() switch {
             TeacherUserCtx teacher => Render(await source.GetRuntime(sessionId, teacher.UserId, true, ct)),
-            StudentUserCtx student => Render(await source.GetRuntime(sessionId, student.UserId, false, ct)),
+            StudentUserCtx student => Render(await source.GetRuntime(sessionId, student.UserId, false, ct,
+                omitQuestion: AttemptEndpoints.Requested(http) != Delivery.Plain)),
             UnauthenticatedUserCtx missing => ApiError.Result(missing.Error)
         };
 

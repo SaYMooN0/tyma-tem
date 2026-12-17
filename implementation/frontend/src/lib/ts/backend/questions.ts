@@ -38,6 +38,7 @@ export type Settings = {
   navigation: Navigation;
   questionOrder: Order;
   allowAnswerEditing: boolean;
+  blockSuspiciousActions?: boolean;
   attemptDurationSeconds?: number | null;
   resultVisibility: { mode: "Visible" | "Hidden" | "VisibleAfterDate"; at?: string | null };
   correctAnswersVisibility: { mode: "Never" | "AfterAttempt" | "AfterSession" | "AfterDate"; at?: string | null };

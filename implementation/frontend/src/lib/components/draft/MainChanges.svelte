@@ -152,6 +152,8 @@
     {form.name.trim() || "Без названия"}
   {:else if key === "allowAnswerEditing"}
     {form[key] ? "Разрешено" : "Запрещено"}
+  {:else if key === "blockSuspiciousActions"}
+    {form[key] ? "Включено" : "Выключено"}
   {:else if key === "duration"}
     {displayDuration(form)}
   {:else}
@@ -219,6 +221,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 1rem;
     margin-inline: calc(-1 * var(--page-padding));
     padding: 0.875rem var(--page-padding);
@@ -229,6 +232,7 @@
     font-weight: 550;
   }
   .status {
+    flex: 1 0 min(100%, 14rem);
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -241,7 +245,8 @@
     gap: 0.625rem;
   }
   .actions {
-    flex: none;
+    max-width: 100%;
+    margin-left: auto;
   }
   .saved {
     color: var(--success);
@@ -260,6 +265,24 @@
     .actions :global(button) {
       padding-inline: 0.625rem;
       font-size: 0.875rem;
+    }
+  }
+  @media (width < 40rem) {
+    .panel {
+      gap: 0.5rem;
+      padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+    }
+    .status,
+    .actions {
+      flex-basis: 100%;
+    }
+    .actions {
+      gap: 0.5rem;
+    }
+    .actions :global(button) {
+      flex: auto;
+      min-height: 2.75rem;
+      padding-inline: 0.5rem;
     }
   }
   .field-error {

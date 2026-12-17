@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { getContext } from "svelte";
+  import { protectedContent, shield } from "../session/protection";
+  const protectedNow = getContext<(() => boolean) | undefined>(protectedContent);
+  const scope = $props.id();
   import { tick } from "svelte";
   import { Cancel01Icon, DragDropVerticalIcon } from "$lib/icons/ui";
   import type { Presentation } from "$lib/ts/backend/questions";
@@ -60,19 +64,22 @@
     ? "Выберите группу для переноса или нажмите на элемент ещё раз"
     : "Перетащите элемент в группу или выберите элемент и затем группу"}
 </p>
+<span class="visually-hidden" id={scope + "-select"}>Выбрать</span>
+<span class="visually-hidden" id={scope + "-move"}>Перенести в группу</span>
 <div class="board" bind:this={board}>
   {#each zones as category, k (category.id)}
     {@const items = view.items.filter((item) => (pairs[item.id] ?? "") === category.id)}
     {@const available = !!active && (pairs[active] ?? "") !== category.id}
     <section data-zone={category.id} class:available class:target={available && over === category.id}>
       <header>
-        <ChoiceView option={category} {token} {attemptId} />
+        <ChoiceView labelId={scope + "-zone-" + k} option={category} {token} {attemptId} />
         <small>{items.length}</small>
         <button
           type="button"
           class="drop"
           disabled={!picked || !available}
-          aria-label={"Перенести в группу " + (category.text || k)}
+          aria-label={protectedNow?.() ? undefined : "Перенести в группу " + (category.text || k)}
+          aria-labelledby={protectedNow?.() ? scope + "-move " + scope + "-zone-" + k : undefined}
           onclick={() => place(picked, category.id)}
         ></button>
       </header>
@@ -84,7 +91,10 @@
               class="grip"
               data-item={item.id}
               aria-pressed={active === item.id}
-              aria-label={"Выбрать " + (item.text || "элемент " + (view.items.indexOf(item) + 1))}
+              aria-label={protectedNow?.()
+                ? undefined
+                : "Выбрать " + (item.text || "элемент " + (view.items.indexOf(item) + 1))}
+              aria-labelledby={protectedNow?.() ? scope + "-select " + scope + "-item-" + item.id : undefined}
               title="Перетащить или выбрать"
               onpointerdown={(e) => pointer.start(e, item.id)}
               {...pointer.events}
@@ -97,7 +107,7 @@
             >
               <Icon data={DragDropVerticalIcon} size={19} />
             </button>
-            <ChoiceView option={item} {token} {attemptId} />
+            <ChoiceView labelId={scope + "-item-" + item.id} option={item} {token} {attemptId} />
             {#if category.id}<button
                 type="button"
                 class="back"
@@ -117,7 +127,9 @@
     {view.items.find((item) => item.id === active)?.text || "Элемент"}
   </div>
 {/if}
-<span class="announcement" role="status">{announcement}</span>
+<span class="announcement" role="status"
+  >{#if protectedNow?.()}<span use:shield={{ text: announcement }}></span>{:else}{announcement}{/if}</span
+>
 
 <style>
   .board {

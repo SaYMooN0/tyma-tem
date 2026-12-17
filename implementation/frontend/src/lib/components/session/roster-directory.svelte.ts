@@ -16,3 +16,28 @@ export class RosterDirectory {
     }
   }
 }
+
+import { untrack } from "svelte";
+import { userLabel } from "$lib/api";
+
+export function rosterNames(ids: () => string[], token: () => string) {
+  const directory = new RosterDirectory();
+  const key = $derived([...new Set(ids())].sort().join(","));
+  let retry = $state(0);
+  $effect(() => {
+    const list = key ? key.split(",") : [];
+    const account = token();
+    const controller = new AbortController();
+    void retry;
+    untrack(() => void directory.load(list, account, controller.signal));
+    return () => controller.abort();
+  });
+  return {
+    directory,
+    retry: () => retry++,
+    name: (id: string) => {
+      const user = directory.users.get(id);
+      return user ? userLabel(user) : directory.loading ? "Загрузка…" : "Студент недоступен";
+    }
+  };
+}

@@ -37,10 +37,10 @@ class MonitoringService extends ApiBackendService {
       signal
     });
   }
-  session(f: typeof fetch, token: string, id: string, offset: number, signal: AbortSignal) {
-    return this.GET<Failure, { items: EventRow[]; nextOffset?: number | null }>(
+  session(f: typeof fetch, token: string, id: string, offset: number, signal: AbortSignal, cursor = "") {
+    return this.GET<Failure, { items: EventRow[]; nextOffset?: number | null; delta?: boolean }>(
       f,
-      `/sessions/${id}/monitoring-events?offset=${offset}&limit=500`,
+      `/sessions/${id}/monitoring-events?offset=${offset}&limit=500` + cursor,
       { token, signal }
     );
   }

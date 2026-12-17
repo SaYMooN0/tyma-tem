@@ -10,7 +10,8 @@ internal sealed partial class PostgresMonitoringRepository
 {
     private const string InsertAttempt = """
         INSERT INTO monitored_attempts(attempt_id,session_id,student_id,started_at)
-        VALUES(@AttemptId,@SessionId,@StudentId,@StartedAt)
+        SELECT @AttemptId,@SessionId,@StudentId,@StartedAt
+        WHERE NOT EXISTS (SELECT 1 FROM monitored_attempts WHERE attempt_id=@AttemptId AND started_at IS NOT NULL)
         ON CONFLICT(attempt_id) DO UPDATE SET started_at = EXCLUDED.started_at
         WHERE monitored_attempts.started_at IS NULL
           AND monitored_attempts.session_id = EXCLUDED.session_id

@@ -53,3 +53,15 @@ export function reviewQuestions(questions: DeliveredQuestion[], visible: boolean
     return { question, score, status: outcome(question, score) };
   });
 }
+
+export function historyRows(rows: StudentResult[], session: string | null, query: string) {
+  const words = query.trim().toLocaleLowerCase("ru").split(/\s+/);
+  const time = (row: StudentResult) => Math.max(0, ...row.attempts.map((a) => Date.parse(a.finishedAt ?? "") || 0));
+  return rows
+    .filter((row) => {
+      if (session && row.sessionId !== session) return false;
+      const label = [resultTitle(row), sessionLabel(row)].join(" ").toLocaleLowerCase("ru");
+      return words.every((word) => label.includes(word));
+    })
+    .sort((a, b) => time(b) - time(a));
+}

@@ -1,3 +1,4 @@
+import type { Settings } from "./questions";
 import { ApiBackendService } from "../backend-service";
 import type { Failure, EmptySuccess } from "../backend-result";
 type Schedule = { mode: "Scheduled" | "Manual"; at?: string | null };
@@ -14,6 +15,8 @@ export type Assignment = {
 export type Session = Assignment & {
   sessionId: string;
   testId: string;
+  finishedAt?: string | null;
+  resultVisibility?: Settings["resultVisibility"];
   startsAt?: string | null;
   endsAt?: string | null;
   revision: number;
@@ -26,11 +29,11 @@ class SessionsService extends ApiBackendService {
   constructor() {
     super("sessions");
   }
-  list(f: typeof fetch, token: string, testId?: string | null) {
+  list(f: typeof fetch, token: string, testId?: string | null, signal?: AbortSignal) {
     return this.GET<Failure, { items: Session[] }>(
       f,
       "/sessions" + (testId ? "?testId=" + encodeURIComponent(testId) : ""),
-      { token }
+      { token, signal }
     );
   }
   read(f: typeof fetch, token: string, id: string) {

@@ -1,0 +1,13 @@
+# Project name, local port and fresh volumes are enforced by run-lab.sh.
+services:
+  frontend:
+    image: tyma-lab-frontend:check
+  identity: &local
+    image: tyma-lab-backend:check
+  tests-creation: *local
+  tests-storage: *local
+  sessions: *local
+  test-taking: *local
+  monitoring: *local
+  grading: *local
+  results: *local

@@ -122,16 +122,22 @@ internal sealed partial class PostgresRuntime(PlatformDatabase store, TestStorag
         public DateTimeOffset? FinishedAt { get; set; }
         public int Position { get; set; }
         public string Variant { get; set; } = "";
+        public byte[] PreloadSecret { get; set; } = [];
+        public string? CurrentAnswer { get; set; }
+        public bool Admitted { get; set; }
+        private Dictionary<Guid, JsonElement>? savedAnswers;
+        public VariantSnapshot? Snapshot { get; set; }
         public string Answers { get; set; } = "{}";
         public string QuestionDeadlines { get; set; } = "{}";
         public Dictionary<Guid, DateTimeOffset> ReadDeadlines() =>
             AppJson.Read<Dictionary<Guid, DateTimeOffset>>(QuestionDeadlines);
         public VariantSnapshot ReadVariant() {
+            if (Snapshot is not null) return Snapshot;
             var variant = AppJson.Read<VariantSnapshot>(Variant);
             foreach (var question in variant.Questions) ContentRules.RequireValid(question.ContentItems, true);
-            return variant;
+            return Snapshot = variant;
         }
-        public Dictionary<Guid, JsonElement> ReadAnswers() => AppJson.Read<Dictionary<Guid, JsonElement>>(Answers);
+        public Dictionary<Guid, JsonElement> ReadAnswers() => savedAnswers ??= AppJson.Read<Dictionary<Guid, JsonElement>>(Answers);
     }
 
     private const string RuntimeColumns = """
@@ -143,16 +149,16 @@ internal sealed partial class PostgresRuntime(PlatformDatabase store, TestStorag
     private const string StoredAttemptColumns = """
         attempt_id,session_id,student_id,run_id,attempt_number,started_at,deadline,finished_at,position,variant::text,answers::text
         """;
-    private const string AttemptColumns = StoredAttemptColumns + ",question_deadlines::text";
+    private const string AttemptColumns = StoredAttemptColumns + ",question_deadlines::text,preload_secret";
     private const string ParticipantColumns = """
         p.student_id,p.eligible,p.attempts_used,p.last_run_id,a.attempt_id
         """;
 
-    public async Task<ErrOr<RuntimeView>> GetRuntime(Guid session, UserId user, bool teacher, CancellationToken ct) {
+    public async Task<ErrOr<RuntimeView>> GetRuntime(Guid session, UserId user, bool teacher, CancellationToken ct, bool omitQuestion = false) {
         await using var db = await store.Open(ct);
         var row = await ReadRuntime(db, null, session, RuntimeLock.None, ct);
         if (row is null) return RuntimeErrors.NotFound;
-        return await ReadView(db, null, row, user.Value, teacher, time.GetUtcNow(), ct);
+        return await ReadView(db, null, row, user.Value, teacher, time.GetUtcNow(), ct, omitQuestion);
     }
 
     public async Task<ErrOr<long>> GetStateVersion(Guid session, UserId user, bool teacher, CancellationToken ct) {
@@ -167,7 +173,7 @@ internal sealed partial class PostgresRuntime(PlatformDatabase store, TestStorag
     }
 
     private static async Task<ErrOr<RuntimeView>> ReadView(NpgsqlConnection db, NpgsqlTransaction? tx, RuntimeRow row,
-        Guid caller, bool teacher, DateTimeOffset now, CancellationToken ct) {
+        Guid caller, bool teacher, DateTimeOffset now, CancellationToken ct, bool omitQuestion = false) {
         var settings = row.ReadSettings();
         var run = row.ReadRun();
         var state = row.Status(now, settings, run);
@@ -232,7 +238,7 @@ internal sealed partial class PostgresRuntime(PlatformDatabase store, TestStorag
             ? await CountConnected(db, tx, row.SessionId, disclosedRun.RunId, now, ct)
             : 0;
         return new Ok<RuntimeView>(new(row.SessionId, state, row.StateVersion, settings?.Navigation, [],
-            ViewRun(disclosedRun, admitted, state == RuntimeStatus.Running, now, null, row.ObfuscationEnabled),
+            ViewRun(disclosedRun, admitted, state == RuntimeStatus.Running, now, null, omitQuestion || row.ObfuscationEnabled),
             admitted ? student.AttemptId : null, remaining, canStart, admitted, count, now, duration, row.DetailsRevision));
     }
 

@@ -1,0 +1,381 @@
+{
+  "origin": "http://localhost:13001",
+  "viewport": [
+    390,
+    844
+  ],
+  "accessibleNameFindings": [],
+  "promptLimitsShuffle": true,
+  "freeInputShuffleRejected": true,
+  "regexRejectedByServer": true,
+  "import": {
+    "questions": 6,
+    "slots": 6
+  },
+  "editorDimensions": {
+    "viewport": 390,
+    "document": 390,
+    "main": [
+      [
+        390,
+        390
+      ]
+    ]
+  },
+  "teacherHiddenHeading": [
+    {
+      "width": 1,
+      "height": 1,
+      "position": "absolute",
+      "clipPath": "inset(50%)",
+      "overflow": "hidden",
+      "display": "block",
+      "visibility": "visible"
+    }
+  ],
+  "teacherHeadingAccessible": true,
+  "editorSettings": {
+    "navigation": "OnlyForward",
+    "block": true
+  },
+  "publication": true,
+  "forwardStart": {
+    "keys": 1,
+    "packets": 6,
+    "wrongKeyRejected": true,
+    "otherStudentDenied": true,
+    "prematureMoveDenied": true
+  },
+  "blocked": {
+    "copy": true,
+    "cut": true,
+    "paste": true,
+    "contextmenu": true,
+    "F12": true,
+    "KeyI": true,
+    "PrintScreen": true,
+    "Digit3": true,
+    "KeyA": false
+  },
+  "firstAnswerAccessibility": "    - radio \"Сохранён\"\n    - radio \"Удалён\"",
+  "firstDom": {
+    "lightText": "     Выберите один вариант    Сохранить ответ      ",
+    "shadowText": [
+      "Исходный вопрос черновика",
+      "Сохранён",
+      "Удалён"
+    ]
+  },
+  "forwardReceipts": [
+    {
+      "number": 1,
+      "count": 1,
+      "positions": [
+        0
+      ]
+    },
+    {
+      "number": 2,
+      "count": 2,
+      "positions": [
+        0,
+        1
+      ]
+    },
+    {
+      "number": 3,
+      "count": 3,
+      "positions": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "number": 4,
+      "count": 4,
+      "positions": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "number": 5,
+      "count": 5,
+      "positions": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "number": 6,
+      "count": 6,
+      "positions": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  ],
+  "secondDom": {
+    "codeInLight": false,
+    "image": true,
+    "codeInShadow": true
+  },
+  "auxiliaryTextLayout": {
+    "3": [
+      {
+        "width": 1,
+        "height": 1,
+        "position": "absolute",
+        "clipPath": "inset(50%)",
+        "overflow": "hidden",
+        "display": "block",
+        "visibility": "visible"
+      },
+      {
+        "width": 1,
+        "height": 1,
+        "position": "absolute",
+        "clipPath": "inset(50%)",
+        "overflow": "hidden",
+        "display": "block",
+        "visibility": "visible"
+      },
+      {
+        "width": 1,
+        "height": 1,
+        "position": "absolute",
+        "clipPath": "inset(50%)",
+        "overflow": "hidden",
+        "display": "block",
+        "visibility": "visible"
+      },
+      {
+        "width": 1,
+        "height": 1,
+        "position": "absolute",
+        "clipPath": "inset(50%)",
+        "overflow": "hidden",
+        "display": "block",
+        "visibility": "visible"
+      }
+    ],
+    "4": [
+      {
+        "width": 1,
+        "height": 1,
+        "position": "absolute",
+        "clipPath": "inset(50%)",
+        "overflow": "hidden",
+        "display": "block",
+        "visibility": "visible"
+      },
+      {
+        "width": 1,
+        "height": 1,
+        "position": "absolute",
+        "clipPath": "inset(50%)",
+        "overflow": "hidden",
+        "display": "block",
+        "visibility": "visible"
+      }
+    ]
+  },
+  "matchingDom": [
+    {
+      "rawLabel": false,
+      "reference": true
+    },
+    {
+      "rawLabel": false,
+      "reference": true
+    },
+    {
+      "rawLabel": false,
+      "reference": true
+    },
+    {
+      "rawLabel": false,
+      "reference": true
+    }
+  ],
+  "matchingAccessibility": [
+    "    - button \"Вода Пара 1\": Пара 1 1",
+    "    - button \"Кислород Пара 2\": Пара 2 2",
+    "    - button \"O_2 Пара 2\": \"2\"",
+    "    - button \"H_2O Пара 1\": \"1\""
+  ],
+  "classificationDom": [
+    {
+      "rawLabel": false,
+      "reference": true
+    },
+    {
+      "rawLabel": false,
+      "reference": true
+    },
+    {
+      "rawLabel": false,
+      "reference": true
+    },
+    {
+      "rawLabel": false,
+      "reference": true
+    },
+    {
+      "rawLabel": false,
+      "reference": true
+    }
+  ],
+  "classificationAccessibility": [
+    "    - button \"Перенести в группу Без категории\" [disabled]",
+    "    - button \"Перенести в группу Фрукты\" [disabled]",
+    "    - button \"Выбрать Яблоко\"",
+    "    - button \"Перенести в группу Инструменты\" [disabled]",
+    "    - button \"Выбрать Молоток\""
+  ],
+  "shortViewport": {
+    "viewport": 390,
+    "document": 390,
+    "main": [
+      [
+        390,
+        390
+      ],
+      [
+        366,
+        366
+      ]
+    ]
+  },
+  "richDom": {
+    "mathInLight": false,
+    "diagramInLight": false,
+    "mathInShadow": true,
+    "diagramInShadow": true
+  },
+  "forwardOffline": {
+    "retainedInput": true,
+    "error": "NS_ERROR_OFFLINE",
+    "retrySaved": true
+  },
+  "forwardDimensions": {
+    "viewport": 390,
+    "document": 390,
+    "main": [
+      [
+        390,
+        390
+      ],
+      [
+        366,
+        366
+      ]
+    ]
+  },
+  "submissionText": "Сдать работу?\n\nИзменить ответы после сдачи будет нельзя.\n\nВернуться\nСдать работу",
+  "forwardScore": 6,
+  "afterSubmission": {
+    "copy": false,
+    "cut": false,
+    "paste": false,
+    "contextmenu": false,
+    "F12": false,
+    "KeyI": false,
+    "PrintScreen": false,
+    "Digit3": false,
+    "KeyA": false
+  },
+  "managedUnrestricted": {
+    "copy": false,
+    "cut": false,
+    "paste": false,
+    "contextmenu": false,
+    "F12": false,
+    "KeyI": false,
+    "PrintScreen": false,
+    "Digit3": false,
+    "KeyA": false
+  },
+  "managedReceipts": [
+    {
+      "number": 1,
+      "count": 1,
+      "positions": [
+        0
+      ]
+    },
+    {
+      "number": 2,
+      "count": 2,
+      "positions": [
+        0,
+        1
+      ]
+    },
+    {
+      "number": 3,
+      "count": 3,
+      "positions": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "number": 4,
+      "count": 4,
+      "positions": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "number": 5,
+      "count": 5,
+      "positions": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "number": 6,
+      "count": 6,
+      "positions": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  ],
+  "managed": {
+    "packets": 6,
+    "ssePosition": 1,
+    "monitoringRequest": true
+  },
+  "managedRecovery": true,
+  "managedOffline": {
+    "retainedQuestion": true,
+    "error": "NS_ERROR_OFFLINE",
+    "nextQuestionRestored": true,
+    "recoveryMs": 86
+  },
+  "managedScore": 6
+}

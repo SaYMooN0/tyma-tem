@@ -467,6 +467,9 @@ ehthumbs_vista.db
 # Dump file
 *.stackdump
 
+# Isolated load test runner
+/load.????????/
+
 # Folder config file
 [Dd]esktop.ini
 

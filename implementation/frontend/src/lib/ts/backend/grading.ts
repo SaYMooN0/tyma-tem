@@ -7,9 +7,11 @@ export type Grading = {
   sessionId: string;
   studentId: string;
   attemptNumber: number;
+  revision: number;
   questions: (Body & {
     questionId: string;
     studentAnswer?: Answer | null;
+    explanation?: string | null;
     expectedAnswer?: Answer | null;
     answerPresentation: Presentation;
     rule: Rule;
@@ -22,11 +24,17 @@ class GradingService extends ApiBackendService {
   constructor() {
     super("grading");
   }
-  read(f: typeof fetch, token: string, id: string) {
-    return this.GET<Failure, Grading>(f, `/attempts/${id}/grading`, { token });
+  read(f: typeof fetch, token: string, id: string, signal?: AbortSignal) {
+    return this.GET<Failure, Grading>(f, `/attempts/${id}/grading`, { token, signal });
   }
-  save(f: typeof fetch, token: string, id: string, questionGrades: { questionId: string; score: number }[]) {
-    return this.PUT<Failure, Grading>(f, `/attempts/${id}/grades`, { questionGrades }, { token });
+  save(
+    f: typeof fetch,
+    token: string,
+    id: string,
+    revision: number,
+    questionGrades: { questionId: string; score: number }[]
+  ) {
+    return this.PUT<Failure, Grading>(f, `/attempts/${id}/grades`, { revision, questionGrades }, { token });
   }
 }
 export const ApiGradingService = new GradingService();

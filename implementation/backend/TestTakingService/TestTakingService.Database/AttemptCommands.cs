@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using Dapper;
+using Microsoft.Extensions.Caching.Memory;
 using Npgsql;
 using Shared.Auth;
 using Shared.Domain.Errors;
@@ -22,7 +23,7 @@ internal sealed partial class PostgresRuntime
 {
     private enum AttemptAction { Save, Move, Submit }
 
-    public async Task<ErrOr<AttemptView>> Start(Guid session, UserId user, string? key, CancellationToken ct) {
+    public async Task<ErrOr<AttemptView>> Start(Guid session, UserId user, string? key, CancellationToken ct, Delivery delivery = Delivery.Plain) {
         await using var db = await store.Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         var row = await ReadRuntime(db, tx, session, RuntimeLock.Shared, ct);
@@ -48,7 +49,7 @@ internal sealed partial class PostgresRuntime
                 """, new { Session = session, Student = user.Value, Key = key }, tx, cancellationToken: ct));
             if (receipt is Guid previous) {
                 var old = await ReadAttempt(db, tx, previous, user.Value, false, ct);
-                return old is null ? RuntimeErrors.Removed : new Ok<AttemptView>(ViewAttempt(old, row, settings, currentRun, time.GetUtcNow()));
+                return old is null ? RuntimeErrors.Removed : new Ok<AttemptView>(ViewAttempt(old, row, settings, currentRun, time.GetUtcNow(), delivery));
             }
         }
 
@@ -62,7 +63,7 @@ internal sealed partial class PostgresRuntime
             await FinishIfElapsed(db, tx, row, active, now, ct);
             if (key is not null) await SaveAttemptReceipt(db, tx, active, key, ct);
             await tx.CommitAsync(ct);
-            return new Ok<AttemptView>(ViewAttempt(active, row, settings, currentRun, now));
+            return new Ok<AttemptView>(ViewAttempt(active, row, settings, currentRun, now, delivery));
         }
         if (!participant.Eligible) return RuntimeErrors.NotFound;
         var status = row.Status(time.GetUtcNow(), settings, currentRun);
@@ -88,28 +89,29 @@ internal sealed partial class PostgresRuntime
             AttemptId = Guid.NewGuid(), SessionId = session, StudentId = user.Value, RunId = currentRun?.RunId,
             AttemptNumber = number, StartedAt = started,
             Deadline = !managed && settings.AttemptDurationSeconds is int seconds ? started.AddSeconds(seconds) : null,
-            Position = currentRun?.Position ?? 0, Variant = AppJson.Write(variant)
+            Position = currentRun?.Position ?? 0, Variant = AppJson.Write(variant),
+            PreloadSecret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)
         };
         if (!managed) StartQuestionClock(attempt, variant.Questions[0], started);
         await db.ExecuteAsync(new CommandDefinition("""
             UPDATE participants SET attempts_used=@AttemptNumber,last_run_id=coalesce(@RunId,last_run_id)
                 WHERE session_id=@SessionId AND student_id=@StudentId;
-            INSERT INTO attempts(attempt_id,session_id,student_id,run_id,attempt_number,started_at,deadline,position,variant,question_deadlines)
-                VALUES(@AttemptId,@SessionId,@StudentId,@RunId,@AttemptNumber,@StartedAt,@Deadline,@Position,CAST(@Variant AS jsonb),CAST(@QuestionDeadlines AS jsonb))
+            INSERT INTO attempts(attempt_id,session_id,student_id,run_id,attempt_number,started_at,deadline,position,variant,question_deadlines,preload_secret)
+                VALUES(@AttemptId,@SessionId,@StudentId,@RunId,@AttemptNumber,@StartedAt,@Deadline,@Position,CAST(@Variant AS jsonb),CAST(@QuestionDeadlines AS jsonb),@PreloadSecret)
             """, attempt, tx, cancellationToken: ct));
         if (key is not null) await SaveAttemptReceipt(db, tx, attempt, key, ct);
         await Notify(db, tx, session, true, ct);
         await tx.CommitAsync(ct);
-        return new Ok<AttemptView>(ViewAttempt(attempt, row, settings, currentRun, started));
+        return new Ok<AttemptView>(ViewAttempt(attempt, row, settings, currentRun, started, delivery));
     }
 
     public Task<ErrOr<AttemptView>> Get(AttemptId attempt, UserId user, CancellationToken ct) =>
         ReadForStudent(attempt, user, false, ct);
 
-    public Task<ErrOr<AttemptView>> GetReview(AttemptId attempt, UserId user, CancellationToken ct) =>
-        ReadForStudent(attempt, user, true, ct);
+    public Task<ErrOr<AttemptView>> GetReview(AttemptId attempt, UserId user, CancellationToken ct, Delivery delivery = Delivery.Plain) =>
+        ReadForStudent(attempt, user, true, ct, delivery);
 
-    private async Task<ErrOr<AttemptView>> ReadForStudent(AttemptId attempt, UserId user, bool review, CancellationToken ct) {
+    private async Task<ErrOr<AttemptView>> ReadForStudent(AttemptId attempt, UserId user, bool review, CancellationToken ct, Delivery delivery = Delivery.Plain) {
         await using var db = await store.Open(ct);
         var stored = await ReadAttempt(db, null, attempt.Value, user.Value, false, ct);
         if (stored is null && review)
@@ -122,7 +124,7 @@ internal sealed partial class PostgresRuntime
         if (row is null || settings is null) return RuntimeErrors.NotReady;
         if (stored.FinishedAt is null && stored.RunId is Guid run &&
             !await IsAdmitted(db, null, row.SessionId, run, user.Value, ct)) return RuntimeErrors.AdmissionRequired;
-        return new Ok<AttemptView>(ViewAttempt(stored, row, settings, row.ReadRun(), time.GetUtcNow()));
+        return new Ok<AttemptView>(ViewAttempt(stored, row, settings, row.ReadRun(), time.GetUtcNow(), delivery));
     }
 
     private sealed class WindowRow
@@ -132,58 +134,56 @@ internal sealed partial class PostgresRuntime
         public Guid[] QuestionIds { get; set; } = [];
     }
 
-    public async Task<MonitoringWindow?> GetMonitoringWindow(AttemptId attempt, UserId user, Guid session, CancellationToken ct) {
+    public async Task<MonitoringWindow?> GetMonitoringWindow(AttemptId attempt, UserId user, Guid session, CancellationToken ct, bool includeQuestions = true) {
         await using var db = await store.Open(ct);
         var row = await db.QuerySingleOrDefaultAsync<WindowRow>(new CommandDefinition("""
             SELECT a.started_at, least(a.finished_at,a.deadline,r.finished_at,r.ends_at,r.cancelled_at) AS finished_at,
-                   ARRAY(SELECT (q->>'questionId')::uuid FROM jsonb_array_elements(a.variant->'questions') q) AS question_ids
+                   CASE WHEN @IncludeQuestions THEN ARRAY(SELECT (q->>'questionId')::uuid FROM jsonb_array_elements(a.variant->'questions') q) ELSE '{}'::uuid[] END AS question_ids
             FROM attempts a JOIN session_runtime r USING(session_id)
             WHERE a.attempt_id=@Attempt AND a.student_id=@User AND a.session_id=@Session AND r.monitoring_enabled
-            """, new { Attempt = attempt.Value, User = user.Value, Session = session }, cancellationToken: ct));
+            """, new { Attempt = attempt.Value, User = user.Value, Session = session, IncludeQuestions = includeQuestions }, cancellationToken: ct));
         return row is null ? null : new MonitoringWindow(row.StartedAt, row.FinishedAt, row.QuestionIds);
     }
 
     public Task<ErrOr<AttemptView>> Save(AttemptId attempt, Guid question, UserId user, JsonElement answer,
         CancellationToken ct) => Mutate(attempt, user, AttemptAction.Save, question, 0, answer, ct);
 
-    public Task<ErrOr<AttemptView>> Move(AttemptId attempt, UserId user, int position, CancellationToken ct) =>
-        Mutate(attempt, user, AttemptAction.Move, default, position, default, ct);
+    public Task<ErrOr<AttemptView>> Move(AttemptId attempt, UserId user, int position, CancellationToken ct, Delivery delivery = Delivery.Plain) =>
+        Mutate(attempt, user, AttemptAction.Move, default, position, default, ct, delivery);
 
     public Task<ErrOr<AttemptView>> Submit(AttemptId attempt, UserId user, CancellationToken ct) =>
         Mutate(attempt, user, AttemptAction.Submit, default, 0, default, ct);
 
     private async Task<ErrOr<AttemptView>> Mutate(AttemptId attemptId, UserId user, AttemptAction action,
-        Guid questionId, int position, JsonElement answer, CancellationToken ct) {
+        Guid questionId, int position, JsonElement answer, CancellationToken ct, Delivery delivery = Delivery.Plain) {
         await using var db = await store.Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
-        var session = await db.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
-            "SELECT session_id FROM attempts WHERE attempt_id=@Id AND student_id=@Student",
-            new { Id = attemptId.Value, Student = user.Value }, tx, cancellationToken: ct));
-        if (session is null) return RuntimeErrors.NotFound;
-        var row = await ReadRuntime(db, tx, session.Value, RuntimeLock.Shared, ct);
-        if (row?.ReadSettings() is not TestSettings settings) return RuntimeErrors.NotReady;
-        // Keep the lock order shared by Start and any submission path.
-        await LockParticipant(db, tx, session.Value, user.Value, ct);
-        var attempt = await ReadAttempt(db, tx, attemptId.Value, user.Value, true, ct);
+        if (!cache.TryGetValue((user.Value, attemptId.Value), out Guid session)) {
+            var resolved = await db.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
+                "SELECT session_id FROM attempts WHERE attempt_id=@Id AND student_id=@Student",
+                new { Id = attemptId.Value, Student = user.Value }, tx, cancellationToken: ct));
+            if (resolved is null) return RuntimeErrors.NotFound;
+            session = resolved.Value;
+        }
+        var (row, attempt, run) = await LockMutation(db, tx, session, user.Value, attemptId.Value, ct);
         if (attempt is null) return RuntimeErrors.NotFound;
-
+        if (row?.ReadSettings() is not TestSettings settings) return RuntimeErrors.NotReady;
         var now = time.GetUtcNow();
-        var run = row.ReadRun();
         await FinishIfElapsed(db, tx, row, attempt, now, ct);
         if (attempt.FinishedAt is not null) {
             await tx.CommitAsync(ct);
-            return action == AttemptAction.Submit ? new Ok<AttemptView>(ViewAttempt(attempt, row, settings, run, now))
+            return action == AttemptAction.Submit ? new Ok<AttemptView>(ViewAttempt(attempt, row, settings, run, now, delivery))
                 : RuntimeErrors.Closed;
         }
 
-        if (attempt.RunId is Guid runId && !await IsAdmitted(db, tx, row.SessionId, runId, user.Value, ct))
+        if (attempt.RunId is not null && !attempt.Admitted)
             return RuntimeErrors.AdmissionRequired;
         var status = row.Status(now, settings, run);
         if (action == AttemptAction.Submit) {
             await FinishAttempt(db, tx, row, attempt, now, SubmissionReason.Manual, ct);
             await Notify(db, tx, row.SessionId, true, ct);
             await tx.CommitAsync(ct);
-            return new Ok<AttemptView>(ViewAttempt(attempt, row, settings, run, now));
+            return new Ok<AttemptView>(ViewAttempt(attempt, row, settings, run, now, delivery));
         }
         if (status != RuntimeStatus.Running) return RuntimeErrors.NotReady;
 
@@ -193,6 +193,8 @@ internal sealed partial class PostgresRuntime
                 position >= variant.Questions.Length ||
                 (settings.Navigation == NavigationMode.OnlyForward && position != attempt.Position && position != attempt.Position + 1))
                 return RuntimeErrors.InvalidPosition;
+            if (attempt.Position != position)
+                await RecordAction(db, tx, attempt.AttemptId, now, position, null, "Navigated", ct);
             attempt.Position = position;
             StartQuestionClock(attempt, variant.Questions[position], now);
             await db.ExecuteAsync(new CommandDefinition("""
@@ -217,19 +219,26 @@ internal sealed partial class PostgresRuntime
                 return RuntimeErrors.InvalidAnswer;
             var answers = attempt.ReadAnswers();
             if (answers.TryGetValue(questionId, out var saved) && JsonElement.DeepEquals(saved, answer))
-                return new Ok<AttemptView>(ViewAttempt(attempt, row, settings, run, now));
+                return new Ok<AttemptView>(ViewAttempt(attempt, row, settings, run, now, delivery));
             if (answers.ContainsKey(questionId) && !settings.AllowAnswerEditing)
                 return RuntimeErrors.EditingDisabled;
 
             answers[questionId] = answer;
-            attempt.Answers = AppJson.Write(answers);
-            await db.ExecuteAsync(new CommandDefinition("UPDATE attempts SET answers=CAST(@Answers AS jsonb) WHERE attempt_id=@AttemptId",
-                attempt, tx, cancellationToken: ct));
-            if (activeRun is not null && saved.ValueKind == JsonValueKind.Undefined)
-                await Notify(db, tx, row.SessionId, true, ct);
+            var initial = saved.ValueKind == JsonValueKind.Undefined;
+            await db.ExecuteAsync(new CommandDefinition("""
+                UPDATE attempts SET answers=jsonb_set(answers, ARRAY[@QuestionId::text], CAST(@Answer AS jsonb))
+                WHERE attempt_id=@AttemptId;
+                INSERT INTO attempt_actions(attempt_id, occurred_at, position, question_id, kind)
+                VALUES(@AttemptId,@Now,@Position,@QuestionId,@Kind);
+                SELECT pg_notify('platform_runtime', @Message) WHERE @Notify
+                """, new {
+                    attempt.AttemptId, Answer = answer.GetRawText(), Now = now, Position = questionPosition, QuestionId = questionId,
+                    Kind = initial ? "Answered" : "Edited", Notify = initial && activeRun is not null,
+                    Message = row.SessionId + ":teacher"
+                }, tx, cancellationToken: ct));
         }
         await tx.CommitAsync(ct);
-        return new Ok<AttemptView>(ViewAttempt(attempt, row, settings, run, now));
+        return new Ok<AttemptView>(ViewAttempt(attempt, row, settings, run, now, delivery));
     }
 
     // The attempt row is locked on navigation. Revisiting or retrying never grants more time.
@@ -239,11 +248,6 @@ internal sealed partial class PostgresRuntime
         if (deadlines.TryAdd(question.QuestionId, now.AddSeconds(question.QuestionDurationSeconds.Value)))
             attempt.QuestionDeadlines = AppJson.Write(deadlines);
     }
-
-    private static Task LockParticipant(NpgsqlConnection db, NpgsqlTransaction tx, Guid session, Guid student, CancellationToken ct) =>
-        db.ExecuteAsync(new CommandDefinition("""
-            SELECT 1 FROM participants WHERE session_id=@Session AND student_id=@Student FOR UPDATE
-            """, new { Session = session, Student = student }, tx, cancellationToken: ct));
 
     private static Task<AttemptRow?> ReadAttempt(NpgsqlConnection db, NpgsqlTransaction? tx, Guid attempt, Guid user,
         bool update, CancellationToken ct) =>
@@ -257,8 +261,8 @@ internal sealed partial class PostgresRuntime
             VALUES(@SessionId,@StudentId,@Key,@AttemptId) ON CONFLICT DO NOTHING
             """, new { row.SessionId, row.StudentId, Key = key, row.AttemptId }, tx, cancellationToken: ct));
 
-    private static AttemptView ViewAttempt(AttemptRow attempt, RuntimeRow row, TestSettings settings, ControlledRun? run,
-        DateTimeOffset now) {
+    private AttemptView ViewAttempt(AttemptRow attempt, RuntimeRow row, TestSettings settings, ControlledRun? run,
+        DateTimeOffset now, Delivery delivery) {
         var variant = attempt.ReadVariant();
         var answers = attempt.ReadAnswers();
         var managed = settings.Navigation == NavigationMode.SharedAndControlled;
@@ -285,13 +289,14 @@ internal sealed partial class PostgresRuntime
         var canMonitor = row.MonitoringEnabled && attempt.FinishedAt is null && !row.IsTerminal &&
             !(row.EndsAt <= now) &&
             (managed ? activeRun is not null : attempt.Deadline is null || attempt.Deadline > now);
-        return new(attempt.AttemptId, attempt.SessionId, attempt.AttemptNumber, settings.Navigation, currentPosition,
+        var view = new AttemptView(attempt.AttemptId, attempt.SessionId, attempt.AttemptNumber, settings.Navigation, currentPosition,
             variant.Questions.Length, questions, attempt.StartedAt, deadline, attempt.FinishedAt,
             settings.AllowAnswerEditing, answers.Count, now, CanMonitor: canMonitor,
             MonitoringEnabled: row.MonitoringEnabled, ObfuscationEnabled: row.ObfuscationEnabled,
-            QuestionDeadline: questionDeadline,
+            QuestionDeadline: questionDeadline, BlockSuspiciousActions: settings.BlockSuspiciousActions,
             AnsweredPositions: Enumerable.Range(0, variant.Questions.Length)
                 .Where(i => answers.ContainsKey(variant.Questions[i].QuestionId)).ToArray());
+        return Protect(view, attempt, variant, delivery);
     }
 
     private static async Task FinishIfElapsed(NpgsqlConnection db, NpgsqlTransaction tx, RuntimeRow row, AttemptRow attempt,

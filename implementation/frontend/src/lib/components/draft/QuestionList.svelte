@@ -12,6 +12,7 @@
     selectedId,
     select,
     create,
+    importJson,
     importBank
   }: {
     questions: Question[];
@@ -20,6 +21,7 @@
     selectedId: string;
     select: (index: number) => void;
     create: () => void;
+    importJson: () => void;
     importBank: () => void;
   } = $props();
   let list: HTMLDivElement;
@@ -80,6 +82,7 @@
     </div>
     <small role="status">{query.trim() ? "Найдено " + visible.length : full ? "Достигнут лимит" : ""}</small>
     <div class="actions">
+      <button disabled={full} onclick={importJson}>Импорт JSON</button>
       <button disabled={full} onclick={importBank}><Icon data={BookOpen01Icon} />Из банка</button>
       <button class="primary" disabled={full} onclick={create}><Icon data={Add01Icon} />Новый вопрос</button>
     </div>
@@ -138,6 +141,7 @@
     margin-right: 0.5rem;
   }
   .actions {
+    flex-wrap: wrap;
     margin-left: auto;
   }
   .actions button {

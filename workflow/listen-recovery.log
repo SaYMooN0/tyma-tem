@@ -1,0 +1,16 @@
+Before
+Question changed while dedicated LISTEN connection was absent. Expected version 4
+Versions after LISTEN reconnect [
+  3, 3, 3, 3,
+  3, 3, 3, 3
+] HTTP reconnects 0
+AssertionError [ERR_ASSERTION]: Missed committed transition before 2s deadline
+
+After
+Question changed while dedicated LISTEN connection was absent. Expected version 4
+Versions after LISTEN reconnect [
+  4, 4, 4, 4,
+  4, 4, 4, 4
+] HTTP reconnects 0
+Delivered, authenticated and decoded for all five admitted clients in ms 172
+No keys for the three non-admitted clients.

@@ -11,7 +11,7 @@ internal static class AcceptSignals
 {
     public static async Task<IResult> Sample(Guid attemptId, PresenceSample request, HttpContext context,
         AttemptAccess access, IMonitoringRepository repository, TimeProvider clock, CancellationToken ct) {
-        var scope = await access.Verify(attemptId, context, ct);
+        var scope = await access.Verify(attemptId, context, ct, includeQuestions: false);
         if (scope is Err error) return ApiError.Result(error);
         if (scope is not Ok<AuthorizedAttempt>(var attempt)) return ApiError.Result(MonitoringErrors.InvalidScope);
         Dictionary<string, string[]> errors = [];

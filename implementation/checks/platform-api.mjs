@@ -148,8 +148,8 @@ export function history(token) {
   return api('results/me/results', { token });
 }
 
-export async function openEvents(token, sessionId, signal) {
-  const response = await fetch(`${origin}/api/test-taking/sessions/${sessionId}/events`, {
+export async function openEvents(token, sessionId, signal, preload = false) {
+  const response = await fetch(`${origin}/api/test-taking/sessions/${sessionId}/events${preload ? "?preload=true" : ""}`, {
     signal, headers: { authorization: `Bearer ${token}`, accept: 'text/event-stream' }
   });
   if (!response.ok || !response.body) {

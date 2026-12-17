@@ -15,9 +15,11 @@
   const sections = $derived(
     [
       { key: link, title: "Проведение", icon: PlayIcon },
-      { key: link + "/results", title: "Ведомость и проверка", icon: Task01Icon },
+      { key: link + "/results", title: narrow.current ? "Ведомость" : "Ведомость и проверка", icon: Task01Icon },
       { key: link + "/journal", title: "Журнал", icon: BookOpen01Icon },
-      ...(session.status === "Open" ? [{ key: link + "/edit", title: "Изменить назначение", icon: Edit02Icon }] : [])
+      ...(session.status === "Open"
+        ? [{ key: link + "/edit", title: narrow.current ? "Назначение" : "Изменить назначение", icon: Edit02Icon }]
+        : [])
     ].map((item) => ({ ...item, href: item.key + origin }))
   );
 </script>

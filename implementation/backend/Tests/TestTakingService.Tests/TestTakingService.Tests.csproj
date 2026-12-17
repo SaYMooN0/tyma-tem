@@ -7,6 +7,7 @@
     <ProjectReference Include="../../Shared/Shared.WebApplication/Shared.WebApplication.csproj" />
     <ProjectReference Include="../../TestTakingService/TestTakingService.Core/TestTakingService.Core.csproj" />
     <ProjectReference Include="../../TestTakingService/TestTakingService.Database/TestTakingService.Database.csproj" />
+    <ProjectReference Include="../../TestTakingService/TestTakingService.Application/TestTakingService.Application.csproj" />
     <PackageReference Include="TUnit" />
   </ItemGroup>
 </Project>

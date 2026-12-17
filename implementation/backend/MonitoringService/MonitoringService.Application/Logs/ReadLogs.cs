@@ -32,7 +32,7 @@ internal static class ReadLogs
     }
 
     public static async Task<IResult> GetSession(
-        Guid sessionId, int? offset, int? limit, HttpContext context,
+        Guid sessionId, int? offset, int? limit, DateTimeOffset? after, int? known, HttpContext context,
         IMonitoringRepository repository, CancellationToken ct) {
         if (sessionId == Guid.Empty) {
             return ApiError.Result(MonitoringErrors.NotFound);
@@ -47,7 +47,7 @@ internal static class ReadLogs
             return ApiError.Result(error);
         }
 
-        return await repository.GetSession(SessionId.Create(sessionId), teacher.UserId, selectedOffset, selectedLimit, ct) switch {
+        return await repository.GetSession(SessionId.Create(sessionId), teacher.UserId, selectedOffset, selectedLimit, ct, after, known) switch {
             Err failure => ApiError.Result(failure),
             Ok<SignalPage> log => ApiSuccess.Ok(SessionLogResponse.From(log.Value))
         };

@@ -55,7 +55,7 @@ internal sealed partial class PostgresRuntime
         await using var tx = await db.BeginTransactionAsync(ct);
         var expired = await db.QueryAsync<RuntimeRow>(new CommandDefinition($"""
             SELECT {RuntimeColumns} FROM session_runtime r LEFT JOIN runtime_tests t USING(test_version_id)
-            WHERE r.active_run->>'pausedAt' IS NULL AND r.active_run->>'accepting'='true'
+            WHERE r.active_run IS NOT NULL AND r.active_run->>'pausedAt' IS NULL AND r.active_run->>'accepting'='true'
                 AND (r.active_run->>'questionDeadline')::timestamptz<=@Now
             ORDER BY r.session_id LIMIT 100 FOR UPDATE OF r SKIP LOCKED
             """, new { Now = now }, tx, cancellationToken: ct));

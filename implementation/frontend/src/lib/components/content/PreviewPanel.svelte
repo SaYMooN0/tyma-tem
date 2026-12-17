@@ -1,6 +1,25 @@
 <script lang="ts">
+  import { getContext } from "svelte";
+  import { protectedContent, shield } from "../session/protection";
+  const protectedNow = getContext<(() => boolean) | undefined>(protectedContent);
   import { normalizeHtml } from "./tools";
   import DOMPurify from "dompurify";
+  import katexStyles from "katex/dist/katex.min.css?inline";
+
+  function mathOrDiagram(node: HTMLDivElement, value: { markup: string; diagram: boolean }) {
+    const root = node.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    const content = document.createElement("div");
+    root.append(style, content);
+    function render(next: typeof value) {
+      style.textContent = next.diagram
+        ? "svg{display:block;max-width:100%;height:auto;margin:0 auto}"
+        : katexStyles + "\n.katex-display{overflow:hidden;margin-block:.3em;white-space:normal}";
+      content.innerHTML = next.markup;
+    }
+    render(value);
+    return { update: render };
+  }
   import { ViewIcon } from "$lib/icons/ui";
   import CodeField from "./CodeField.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -25,20 +44,27 @@
 {:else}
   <div class="preview-content">
     {#each question.preview as item (item.id)}
-      <div class="preview-block" data-block-id={item.id}>
+      <div class="preview-block" data-block-id={protectedNow?.() ? undefined : item.id}>
         {#if item.type === "text"}
-          <div class="rendered-text">{@html normalizeHtml(item.data.html)}</div>
+          {#if protectedNow?.()}
+            <div class="rendered-text" use:shield={{ html: normalizeHtml(item.data.html) }}></div>
+          {:else}
+            <div class="rendered-text">{@html normalizeHtml(item.data.html)}</div>
+          {/if}
         {:else if item.type === "code"}
           <CodeField value={item.data.code} language={item.data.language} />
         {:else if item.type === "formula" || item.type === "mermaid"}
           {@const source = item.type === "formula" ? item.data.latex : item.data.source}
           {@const result = question.getRendered(item.id, source)}
           {#if result.status === "ready"}
-            <div class="rendered-source" class:diagram={item.type === "mermaid"}>
-              {@html DOMPurify.sanitize(result.html, {
-                USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }
-              })}
-            </div>
+            {@const markup = DOMPurify.sanitize(result.html, {
+              USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }
+            })}
+            {#if protectedNow?.()}
+              <div class="rendered-source" use:mathOrDiagram={{ markup, diagram: item.type === "mermaid" }}></div>
+            {:else}
+              <div class="rendered-source" class:diagram={item.type === "mermaid"}>{@html markup}</div>
+            {/if}
           {:else if result.status === "error"}
             <p class="source-fallback">
               {item.type === "formula"

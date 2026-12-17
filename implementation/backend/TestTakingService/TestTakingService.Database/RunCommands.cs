@@ -97,6 +97,11 @@ internal sealed partial class PostgresRuntime
                 if (run.PausedAt is not null || instruction.Position is not int position ||
                     position != run.Position + 1 || position >= run.Variant.Questions.Length)
                     return RuntimeErrors.InvalidPosition;
+                await db.ExecuteAsync(new CommandDefinition("""
+                    INSERT INTO run_transitions(run_id,position,occurred_at,question_id)
+                    VALUES(@RunId,@Position,@Now,@QuestionId)
+                    """, new { run.RunId, Position = position, Now = now, run.Variant.Questions[position].QuestionId },
+                    tx, cancellationToken: ct));
                 var seconds = run.Variant.Questions[position].QuestionDurationSeconds;
                 return new Ok<ControlledRun?>(run with {
                     Position = position,

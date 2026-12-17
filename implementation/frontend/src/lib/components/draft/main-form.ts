@@ -10,6 +10,7 @@ export type MainForm = {
   navigation: Navigation;
   duration: Duration;
   allowAnswerEditing: boolean;
+  blockSuspiciousActions: boolean;
   resultVisibility: Settings["resultVisibility"];
   correctAnswersVisibility: Settings["correctAnswersVisibility"];
 };
@@ -20,6 +21,7 @@ export const labels = {
   navigation: "Режим прохождения",
   duration: "Время на попытку",
   allowAnswerEditing: "Изменение ответов",
+  blockSuspiciousActions: "Запретить подозрительные действия",
   resultVisibility: "Показ оценок",
   correctAnswersVisibility: "Показ правильных ответов"
 } satisfies Record<keyof MainForm, string>;
@@ -65,6 +67,7 @@ export function fromContent(content: TestContent, previous?: MainForm): MainForm
     cover: content.cover ?? { preset: "hills" },
     navigation,
     allowAnswerEditing,
+    blockSuspiciousActions: content.settings.blockSuspiciousActions ?? false,
     duration:
       seconds == null && previous
         ? { ...previous.duration, enabled: managed && previous.duration.enabled }
@@ -118,6 +121,7 @@ export function mainPayload(form: MainForm, cover: Cover): DraftMain {
     settings: {
       navigation: form.navigation,
       allowAnswerEditing: form.allowAnswerEditing,
+      blockSuspiciousActions: form.blockSuspiciousActions,
       attemptDurationSeconds: attemptSeconds(form),
       resultVisibility: active(form.resultVisibility),
       correctAnswersVisibility: active(form.correctAnswersVisibility)

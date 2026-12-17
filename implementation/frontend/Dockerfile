@@ -10,6 +10,6 @@ WORKDIR /app
 ENV HOST=0.0.0.0 PORT=3000 NODE_ENV=production
 COPY --from=build /app/build ./build
 COPY --from=build /app/node_modules ./node_modules
-COPY package.json ./
+COPY package.json server.mjs hot-proxy.mjs ./
 USER node
-CMD ["node", "build"]
+CMD ["node", "server.mjs"]

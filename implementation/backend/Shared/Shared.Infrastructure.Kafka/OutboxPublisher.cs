@@ -36,11 +36,13 @@ internal sealed class OutboxPublisher(PlatformDatabase store, KafkaSettings conf
         var rows = await Outbox.ReadPending(db, tx, ct);
         if (rows.Count == 0) return false;
 
+        // Enqueue in sequence order on the single idempotent producer. Commit acknowledgements
+        // only after the whole bounded batch has reached Kafka. Consumers deduplicate retries.
+        var deliveries = await Task.WhenAll(rows.Select(row => producer.ProduceAsync(row.Topic,
+            new Message<string, string> { Key = row.MessageKey, Value = row.Payload }, ct)));
+        if (deliveries.Any(delivery => delivery.Status != PersistenceStatus.Persisted))
+            throw new InvalidOperationException("Kafka publication was not confirmed.");
         foreach (var row in rows) {
-            var delivery = await producer.ProduceAsync(row.Topic,
-                new Message<string, string> { Key = row.MessageKey, Value = row.Payload }, ct);
-            if (delivery.Status != PersistenceStatus.Persisted)
-                throw new InvalidOperationException("Kafka publication was not confirmed.");
             foreach (var acknowledgement in acknowledgements)
                 await acknowledgement.Acknowledge(row.EventType, row.MessageKey, db, tx, ct);
             await Outbox.MarkSent(db, tx, row.EventId, ct);

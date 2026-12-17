@@ -6,3 +6,5 @@
 **/.svelte-kit
 frontend/build
 **/TestResults/
+load.????????/
+docs/load-results/

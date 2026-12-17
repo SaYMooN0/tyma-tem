@@ -4,6 +4,6 @@
     <ProjectReference Include="../TestTakingService.Core/TestTakingService.Core.csproj" />
     <ProjectReference Include="../TestTakingService.Database/TestTakingService.Database.csproj" />
     <ProjectReference Include="../TestTakingService.Messaging/TestTakingService.Messaging.csproj" />
-
+    <InternalsVisibleTo Include="TestTakingService.Tests" />
   </ItemGroup>
 </Project>

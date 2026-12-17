@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BankItem } from "$lib/ts/backend/tests-storage";
-  import { untrack, tick, onDestroy } from "svelte";
+  import { untrack, tick, onDestroy, onMount } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { navigating, page } from "$app/state";
   import PageTabs from "./PageTabs.svelte";
@@ -8,6 +8,8 @@
   import MainChanges from "./draft/MainChanges.svelte";
   import Publication from "./draft/Publication.svelte";
   import { logout } from "$lib/ts/navigation";
+  import JsonImport from "./draft/JsonImport.svelte";
+  import { appendImport } from "./draft/import-json";
   import QuestionList from "./draft/QuestionList.svelte";
   import QuestionBank from "./draft/QuestionBank.svelte";
   import { draftTabUrl, matches, questionCursor, newQuestion, questionLimit, withoutQuestion } from "./draft/questions";
@@ -96,6 +98,46 @@
     publication.cancel();
   });
   let bankDialog: QuestionBank;
+  let jsonDialog: JsonImport;
+  onMount(() => {
+    if (page.url.searchParams.get("import") === "json") {
+      jsonDialog.open();
+      const url = new URL(page.url.href);
+      url.searchParams.delete("import");
+      void goto(url, { replace: true, reset: false });
+    }
+  });
+  async function importQuestions(questions: Question[]) {
+    if (!(await flush())) throw Error("Сначала сохраните текущие изменения в черновике.");
+    const next = appendImport($state.snapshot(content), questions);
+    const saved = await drafts.save(fetch, token, model.draftTestId, revision, next);
+    if (!saved.isOk) {
+      if (writeUnconfirmed(saved)) {
+        const check = await drafts.read(fetch, token, model.draftTestId);
+        if (
+          check.isOk &&
+          questions.every((q) => check.content.questions.some((old) => old.questionId === q.questionId))
+        ) {
+          acceptImport(check);
+          return;
+        }
+        throw Error("Нет подтверждения записи. Проверьте черновик после восстановления связи.");
+      }
+      throw Error(failureText(saved));
+    }
+    acceptImport(saved);
+  }
+  function acceptImport(saved: Draft) {
+    content = saved.content;
+    savedContent = JSON.stringify(content);
+    revision = saved.revision;
+    publication.restore(saved);
+    notice = "Вопросы добавлены";
+    query = error = "";
+    fieldErrors = [];
+    failedSnapshot = undefined;
+    scrollTop = 0;
+  }
   let query = $state("");
   let scrollTop = $state(0);
   let selectedId = $state("");
@@ -454,6 +496,7 @@
           {selectedId}
           {select}
           create={() => addQuestions()}
+          importJson={() => jsonDialog.open()}
           importBank={() => bankDialog.open()}
         />
       {:else}
@@ -462,6 +505,7 @@
           <p class="quiet">Создайте задание или выберите готовое из банка.</p>
           <div class="line">
             <button class="primary" onclick={() => addQuestions()}><Icon data={Add01Icon} />Создать вопрос</button>
+            <button onclick={() => jsonDialog.open()}>Импорт JSON</button>
             <button onclick={() => bankDialog.open()}><Icon data={BookOpen01Icon} />Из банка</button>
           </div>
         </div>
@@ -494,6 +538,12 @@
     />
   {/if}
 </div>
+<JsonImport
+  bind:this={jsonDialog}
+  {token}
+  available={questionLimit - Math.max(content.questions.length, content.structure.length)}
+  apply={importQuestions}
+/>
 <QuestionBank bind:this={bankDialog} {bank} available={questionLimit - content.questions.length} add={addQuestions} />
 <Dialog bind:this={removeDialog} label={"Удалить вопрос " + (current + 1) + "?"}>
   <p class="break">{active?.content?.slice(0, 200) || "Без текста"}</p>
@@ -523,14 +573,6 @@
 </Dialog>
 
 <style>
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
   .builder {
     height: calc(var(--workspace-height, 100dvh) - 2 * var(--page-padding));
     display: flex;

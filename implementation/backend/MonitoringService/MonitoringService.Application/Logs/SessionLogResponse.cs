@@ -4,9 +4,10 @@ namespace MonitoringService.Application;
 
 internal sealed record SessionLogResponse(
     IReadOnlyList<EventDto> Items,
-    int? NextOffset
+    int? NextOffset,
+    bool Delta
 )
 {
     public static SessionLogResponse From(SignalPage log) =>
-        new(log.Items.Select(EventDto.From).ToArray(), log.NextOffset);
+        new(log.Items.Select(EventDto.From).ToArray(), log.NextOffset, log.Delta);
 }

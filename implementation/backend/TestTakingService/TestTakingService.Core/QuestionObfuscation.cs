@@ -1,13 +1,12 @@
 ﻿using System.Text;
 using Shared.Domain.Tests;
-using TestTakingService.Core;
 
-namespace TestTakingService.Application;
+namespace TestTakingService.Core;
 
-internal static class QuestionObfuscation
+public static class QuestionObfuscation
 {
     // Only transform display text in the HTTP response. IDs, answers and attachment references stay intact.
-    internal static QuestionView Encode(QuestionView question) {
+    public static QuestionView Encode(QuestionView question) {
         var presentation = question.AnswerPresentation;
         return question with {
             Content = EncodeText(question.Content),

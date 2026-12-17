@@ -13,6 +13,7 @@
   {#if info?.run && !info.admitted}<button onclick={() => document.getElementById("session-code")?.focus()}
       >Ввести код</button
     >
-  {:else}<a class="button" href={url}>{info?.activeAttemptId ? "Продолжить" : info?.canStart ? "Начать" : "Открыть"}</a
+  {:else}<a class="button" class:primary={!!info?.activeAttemptId || !!info?.canStart} href={url}
+      >{info?.activeAttemptId ? "Продолжить" : info?.canStart ? "Начать" : "Открыть"}</a
     >{/if}
 {/if}

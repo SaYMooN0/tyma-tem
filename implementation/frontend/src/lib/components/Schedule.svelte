@@ -1,40 +1,55 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { page } from "$app/state";
-  import { goto, invalidateAll } from "$app/navigation";
-  import type { ScheduleItem } from "$lib/ts/schedule";
+  import { goto } from "$app/navigation";
   import type { Identity } from "$lib/ts/backend/identity";
-  import { localTime } from "$lib/api";
   import { parseInvitation } from "$lib/managed";
   import { attempts } from "$lib/ts/test-activity";
-  import type { SessionActivity } from "$lib/ts/backend/test-taking";
   import { objectLink, changeQuery, backTo } from "$lib/ts/navigation";
-  import { modes, labels, sessionGroup } from "$lib/ts/schedule";
+  import { LiveList } from "$lib/ts/live-list.svelte";
+  import { modes, labels, sessionGroup, readSchedule, type ScheduleItem } from "$lib/ts/schedule";
   import JoinManaged from "./JoinManaged.svelte";
   import StudentAction from "./StudentAction.svelte";
   import PageTabs from "./PageTabs.svelte";
+  import StatusLabel from "./StatusLabel.svelte";
   import Icon from "./Icon.svelte";
   import {
-    ReloadIcon,
     Add01Icon,
     LeftToRightListBulletIcon,
     PlayIcon,
     Calendar03Icon,
     Task01Icon,
-    CheckmarkCircle02Icon
+    CheckmarkCircle02Icon,
+    Search01Icon
   } from "$lib/icons/ui";
-  let { data }: { data: { account: Identity; items: ScheduleItem[]; activity?: SessionActivity[] } } = $props();
+
+  let { data }: { data: { account: Identity } } = $props();
   const teacher = $derived(data.account.user.role === "Teacher");
   const invitation = $derived(parseInvitation(new URL(page.url.href)));
   const group = $derived(page.url.searchParams.get("view") ?? "all");
-  const query = $derived(teacher ? (page.url.searchParams.get("q") ?? "") : "");
+  const query = $derived(page.url.searchParams.get("q") ?? "");
   const testId = $derived(teacher ? page.url.searchParams.get("testId") : null);
   const showingResults = $derived(!!testId && group === "results");
-  const activity = $derived(new Map(data.activity?.map((a) => [a.sessionId, a.attempts])));
   const back = $derived(backTo("/tests", "/catalog", "/archive"));
+  const list = $derived.by(() => {
+    const id = testId,
+      account = data.account;
+    return new LiveList<ScheduleItem>((signal) => readSchedule(account, id, signal), 12000);
+  });
+  $effect(() => list.start());
+
+  const time = new Intl.DateTimeFormat("ru", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+  function when(date: string) {
+    return time.format(new Date(date));
+  }
   function tab(key: string) {
     const params = new URLSearchParams(page.url.search);
-    if (!teacher) params.delete("q");
     params.set("view", key);
     return "?" + params;
   }
@@ -46,17 +61,35 @@
     await tick();
     document.getElementById("session-code")?.focus();
   }
-  const items = $derived(
-    data.items.filter(
-      (s) =>
-        (showingResults
-          ? (activity.get(s.sessionId) ?? 0) > 0
-          : group === "finished"
-            ? s.status === "Finished"
-            : group === "all" || sessionGroup(s) === group) &&
-        (s.name + " " + (s.testName ?? "")).toLowerCase().includes(query.toLowerCase())
-    )
-  );
+  function priority(item: ScheduleItem) {
+    return item.runtime?.activeAttemptId
+      ? 0
+      : sessionGroup(item) === "live"
+        ? 1
+        : sessionGroup(item) === "planned"
+          ? 2
+          : 3;
+  }
+  function order(item: ScheduleItem) {
+    if (sessionGroup(item) === "past") return -Date.parse(item.finishedAt || item.endsAt || item.startsAt || "") || 0;
+    const at = sessionGroup(item) === "live" ? item.endsAt : item.startsAt;
+    return at ? Date.parse(at) : Infinity;
+  }
+  const items = $derived.by(() => {
+    const words = query.trim().toLocaleLowerCase("ru").split(/\s+/);
+    return list.items
+      ?.filter((s) => {
+        const text = [s.name, s.testName, ...(s.groupIds ?? [])].join(" ").toLocaleLowerCase("ru");
+        return (
+          (showingResults
+            ? !!s.attempts
+            : group === "finished"
+              ? s.status === "Finished"
+              : group === "all" || sessionGroup(s) === group) && words.every((word) => text.includes(word))
+        );
+      })
+      .sort((a, b) => priority(a) - priority(b) || order(a) - order(b) || a.name.localeCompare(b.name, "ru"));
+  });
   const sections = $derived(
     [
       { key: "all", title: "Все", icon: LeftToRightListBulletIcon },
@@ -68,90 +101,146 @@
   );
 </script>
 
-<div class="stack" class:student={!teacher}>
-  {#if testId}<div class="line">
+<div class="stack schedule">
+  {#if testId}<div class="line break">
       <a href={back}>{back.startsWith("/archive") ? "Архив" : back.startsWith("/catalog") ? "Каталог" : "Мои тесты"}</a>
-      <span class="quiet">{data.items[0]?.testName ?? "Выбранный тест"}</span><a href="/sessions">Снять фильтр</a>
+      <span class="quiet">{list.items?.[0]?.testName ?? "Выбранный тест"}</span><a href="/sessions">Снять фильтр</a>
     </div>{/if}
   <div class="spread">
     <h1>{showingResults ? "Результаты теста" : "Сессии"}</h1>
-    <div class="line">
-      <button onclick={() => invalidateAll()}><Icon data={ReloadIcon} />Обновить</button>{#if teacher && !testId}<a
-          class="button primary"
-          href={objectLink("/sessions/new")}><Icon data={Add01Icon} />Назначить тест</a
-        >{/if}
-    </div>
+    {#if teacher && !testId}
+      <a class="button primary" href={objectLink("/sessions/new")}><Icon data={Add01Icon} />Назначить тест</a>
+    {:else if !teacher}
+      {#key invitation && invitation.sessionId + invitation.code}
+        <JoinManaged
+          token={data.account.token}
+          {invitation}
+          joined={(id) => goto("/sessions/" + id, { replace: true })}
+          {dismissInvitation}
+        />
+      {/key}
+    {/if}
   </div>
   <PageTabs label="Сессии" items={sections} current={group}>
     {#snippet trailing()}
-      {#if teacher}
+      <div class="search">
+        <Icon data={Search01Icon} />
         <input
           type="search"
           aria-label="Найти сессию"
-          placeholder="Поиск по названию"
+          placeholder={teacher ? "Сессия, тест или группа" : "Сессия или тест"}
           value={query}
           oninput={(event) => void changeQuery("q", event.currentTarget.value)}
         />
-      {:else}
-        {#key invitation && invitation.sessionId + invitation.code}
-          <JoinManaged
-            token={data.account.token}
-            {invitation}
-            joined={(id) => goto("/sessions/" + id, { replace: true })}
-            {dismissInvitation}
-          />
-        {/key}
-      {/if}
+      </div>
     {/snippet}
   </PageTabs>
-  <ul class="rows">
-    {#each items as item (item.sessionId)}
-      {@const url = objectLink("/sessions/" + item.sessionId + (showingResults ? "/results" : ""))}
-      <li>
-        <div class="object">
-          <a href={url}>{item.name}</a><small>{item.testName ?? ""}</small>
-        </div>
-        <div>
-          <strong
-            >{showingResults
-              ? attempts(activity.get(item.sessionId) ?? 0)
-              : (labels[item.status] ?? item.status)}</strong
-          ><small>{modes[item.navigation ?? ""] ?? ""}</small>
-        </div>
-        <div>
-          {item.startsAt ? localTime(item.startsAt) : "Запуск вручную"}<small
-            >{item.endsAt ? "До " + localTime(item.endsAt) : "Завершение вручную"}</small
-          >
-        </div>
-        <div class="line">
-          {#if teacher}
-            {#if !showingResults && sessionGroup(item) !== "past"}<a class="button" href={url}>Провести</a>{/if}
-            <a href={objectLink("/sessions/" + item.sessionId + "/results")}>Ведомость</a>
-          {:else}<StudentAction session={item} {url} />{/if}
-        </div>
-      </li>
-    {:else}<li class="quiet">
-        {query ? "Сессии не найдены." : showingResults ? "Тест ещё не проходили." : "В этом разделе пока нет сессий."}
-      </li>{/each}
-  </ul>
+  {#if list.error}
+    <p class="error line" role="alert">
+      {list.error}
+      {#if items}Показаны последние данные.{/if}
+      <button onclick={() => list.refresh()}>Повторить</button>
+    </p>
+  {/if}
+  {#if items}
+    <ul class="rows">
+      {#each items as item (item.sessionId)}
+        {@const state = sessionGroup(item)}
+        {@const base = "/sessions/" + item.sessionId}
+        {@const url = objectLink(base + (showingResults ? "/results" : ""))}
+        <li>
+          <div class="object">
+            <a href={url}>{item.name}</a>
+            {#if item.testName && item.testName !== item.name}<small>{item.testName}</small>{/if}
+            {#if teacher && item.groupIds?.length}<small
+                >{item.groupIds.slice(0, 2).join(" · ")}{item.groupIds.length > 2
+                  ? " и ещё " + (item.groupIds.length - 2)
+                  : ""}</small
+              >{/if}
+          </div>
+          <div>
+            <StatusLabel
+              tone={item.unavailable || item.status === "Paused"
+                ? "pending"
+                : state === "live"
+                  ? "complete"
+                  : state === "planned"
+                    ? "active"
+                    : "neutral"}
+            >
+              {item.unavailable
+                ? "Уточняем статус"
+                : item.runtime?.activeAttemptId
+                  ? "Вы проходите"
+                  : state === "planned" && !item.startsAt
+                    ? "Назначена"
+                    : (labels[item.status] ?? item.status)}
+            </StatusLabel>
+            <small>{modes[item.navigation ?? ""] ?? ""}</small>
+          </div>
+          <div class="dates">
+            {#if item.finishedAt}Завершена {when(item.finishedAt)}
+            {:else if item.status === "Cancelled"}Проведение отменено
+            {:else}
+              {#if item.startsAt}<span>С {when(item.startsAt)}</span>
+              {:else if state === "planned"}<span>Старт вручную</span>{/if}
+              <span>{item.endsAt ? "До " + when(item.endsAt) : "Завершает преподаватель"}</span>
+            {/if}
+          </div>
+          <div class="actions line">
+            {#if teacher}
+              {#if !showingResults && state !== "past"}<a class="button" class:primary={state === "live"} href={url}
+                  >Провести</a
+                >{/if}
+              <a class="button" href={objectLink(base + "/results")}>Ведомость</a>
+              {#if showingResults || item.attempts}<small>{attempts(item.attempts ?? 0)}</small>{/if}
+            {:else}<StudentAction session={item} {url} />{/if}
+          </div>
+        </li>
+      {:else}
+        <li class="quiet">
+          {query ? "Сессии не найдены." : showingResults ? "Тест ещё не проходили." : "В этом разделе пока нет сессий."}
+          {#if query}<button onclick={() => changeQuery("q", null)}>Очистить поиск</button>{/if}
+        </li>
+      {/each}
+    </ul>
+  {:else if !list.error}<p role="status">Загружаем сессии…</p>{/if}
 </div>
 
 <style>
-  .student {
+  .schedule {
     container-type: inline-size;
+    grid-template-columns: minmax(0, 1fr);
   }
-  input[type="search"] {
-    width: 20rem;
+  @container (width<30rem) {
+    .schedule .search {
+      width: 100cqi;
+    }
+  }
+  .search {
+    position: relative;
+    width: min(19rem, 100cqi);
+    color: var(--muted);
+  }
+  .search :global(svg) {
+    position: absolute;
+    left: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .search input {
+    padding-left: 2.5rem;
   }
   li {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(10rem, 1fr) minmax(12rem, 1fr) minmax(13rem, auto);
+    grid-template-columns: minmax(0, 2fr) minmax(9rem, 1fr) minmax(10rem, 1fr) 15rem;
     align-items: center;
     gap: 1rem;
-  }
-  .object {
-    min-width: 0;
     overflow-wrap: anywhere;
+  }
+  li.quiet {
+    display: flex;
+    flex-wrap: wrap;
   }
   .object a {
     font-weight: 650;
@@ -159,47 +248,56 @@
     text-decoration: none;
   }
   .object a:hover {
+    color: var(--primary);
     text-decoration: underline;
   }
   small {
     display: block;
     margin-top: 0.25rem;
   }
-  li .line {
+  .dates {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.875rem;
+  }
+  .dates span + span {
+    color: var(--muted);
+  }
+  .actions {
     justify-content: end;
+    gap: 0.5rem;
   }
-  @container (43rem < width <= 55rem) {
-    .student li {
-      grid-template-columns: minmax(0, 1fr) 10rem 12rem 11rem;
-    }
+  .actions small {
+    flex-basis: 100%;
+    text-align: right;
+    margin: 0;
   }
-  @media (max-width: 60rem) {
+  .actions :global(.button) {
+    min-height: 2.625rem;
+  }
+  @container (width<59rem) {
     li {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 35rem) {
-    li {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    li .line {
-      justify-content: start;
-    }
-  }
-  .student li.quiet {
-    display: block;
-  }
-  @container (width < 34rem) {
-    .student li {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
       gap: 0.75rem;
     }
-    .student .object,
-    .student li .line {
-      grid-column: 1 / -1;
+    .object {
+      grid-column: 1/-1;
     }
-    .student li .line {
+  }
+  @container (width<40rem) {
+    li {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: start;
+    }
+    .actions {
+      grid-column: 1/-1;
       justify-content: space-between;
+    }
+    .actions small {
+      text-align: left;
+    }
+    h1 {
+      font-size: 1.5rem;
     }
   }
 </style>

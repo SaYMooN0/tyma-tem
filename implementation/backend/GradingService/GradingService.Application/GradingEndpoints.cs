@@ -35,6 +35,8 @@ internal static class GradingEndpoints
         if (context.GetUserCtx() is not TeacherUserCtx teacher) {
             return TypedResults.Forbid();
         }
+        if (request.Revision is not { } revision || revision < 0)
+            return ApiError.Result(Err.Field("invalid_revision", "revision", "Откройте актуальную версию работы."));
         if (request.QuestionGrades is not { Length: > 0 } grades) {
             return ApiError.Result(GradingErrors.InvalidGrades("Укажите хотя бы один ручной балл."));
         }
@@ -52,7 +54,7 @@ internal static class GradingEndpoints
         if (errors.Count > 0)
             return ApiError.Result(new Err(ErrKind.Validation, "invalid_question_grades", "Проверьте баллы.", errors));
 
-        return ToHttp(await repository.Save(AttemptId.Create(attemptId), teacher.UserId, changes, ct));
+        return ToHttp(await repository.Save(AttemptId.Create(attemptId), teacher.UserId, changes, revision, ct));
     }
 
     private static IResult ToHttp(ErrOr<GradingCard> result) => result switch {

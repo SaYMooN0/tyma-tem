@@ -22,19 +22,47 @@ export const modes: Record<string, string> = {
 };
 
 import { ApiTestTakingService, type Runtime } from "./backend/test-taking";
-export type ScheduleItem = Session & { runtime?: Runtime };
-export async function scheduleItems(f: typeof fetch, token: string, items: Session[]): Promise<ScheduleItem[]> {
-  const result: ScheduleItem[] = items.slice();
-  let index = 0;
-  async function next() {
-    while (index < items.length) {
-      const i = index++;
-      const session = items[i];
-      if (sessionGroup(session) === "past") continue;
-      const runtime = await ApiTestTakingService.runtime(f, token, session.sessionId, AbortSignal.timeout(4500));
-      if (runtime.isOk) result[i] = { ...session, status: runtime.status, runtime };
+import { ApiSessionsService } from "./backend/sessions";
+import type { Identity } from "./backend/identity";
+
+export type ScheduleItem = Session & { runtime?: Runtime; attempts?: number; unavailable?: boolean };
+
+export async function readSchedule(account: Identity, testId: string | null, signal: AbortSignal) {
+  const { token, user } = account;
+  const [list, activity] = await Promise.all([
+    ApiSessionsService.list(fetch, token, testId, signal),
+    user.role === "Teacher" ? ApiTestTakingService.activity(fetch, token, testId ?? undefined, signal) : null
+  ]);
+  if (!list.isOk) return list;
+  const items: ScheduleItem[] = list.items;
+  if (activity) {
+    if (!activity.isOk) return activity;
+    const byId = new Map(activity.items.map((row) => [row.sessionId, row]));
+    for (const item of items) {
+      const row = byId.get(item.sessionId);
+      if (row && sessionGroup(item) !== "past") item.status = row.status;
+      item.attempts = row?.attempts ?? 0;
     }
+  } else {
+    // Только начавшиеся сессии имеют данные о попытках конкретного студента.
+    const active = items.filter((item) => sessionGroup(item) !== "past" && item.optionsLocked !== false);
+    let next = 0;
+    async function readRuntime() {
+      while (!signal.aborted && next < active.length) {
+        const item = active[next++];
+        const response = await ApiTestTakingService.runtime(
+          fetch,
+          token,
+          item.sessionId,
+          AbortSignal.any([signal, AbortSignal.timeout(4500)])
+        );
+        if (response.isOk) {
+          item.runtime = response;
+          item.status = response.status;
+        } else item.unavailable = true;
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(active.length, 4) }, readRuntime));
   }
-  await Promise.all(Array.from({ length: Math.min(items.length, 4) }, next));
-  return result;
+  return { isOk: true as const, items };
 }

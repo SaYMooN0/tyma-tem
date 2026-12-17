@@ -1,3 +1,4 @@
+import { unlockQuestion } from "./controlled-questions.mjs";
 import { blocks, upload, verifyDownload } from "./content.mjs";
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -174,7 +175,7 @@ const teacherSubscription = new AbortController();
 try {
   const teacherStream = events(await openEvents(teacher.token, sessionId, teacherSubscription.signal));
   await nextEvent(teacherStream, teacherSubscription, () => true);
-  const sse = events(await openEvents(learner.token, sessionId, subscription.signal));
+  const sse = events(await openEvents(learner.token, sessionId, subscription.signal, true));
   const sseSecondTab = events(await openEvents(learner.token, sessionId, secondTab.signal));
   await Promise.all([nextEvent(sse, subscription, () => true), nextEvent(sseSecondTab, secondTab, () => true)]);
   await nextEvent(teacherStream, teacherSubscription, event => event.presence === true);
@@ -208,7 +209,15 @@ try {
   assert.equal(unadmitted.run.questionDeadline ?? null, null);
   await assert.rejects(start(absent.token, sessionId), { status: 403 });
 
-  const [first, repeated] = await Promise.all([start(learner.token, sessionId), start(learner.token, sessionId)]);
+  const [first, repeated] = await Promise.all([
+    start(learner.token, sessionId),
+    api('test-taking/attempts/start?preload=true', { token: learner.token, method: 'POST', body: { sessionId } })
+  ]);
+  assert.equal(repeated.preload.length, 2);
+  assert.deepEqual(repeated.questions, []);
+  assert.deepEqual(unlockQuestion(repeated, repeated.unlock, 0), first.questions[0]);
+  assert.throws(() => unlockQuestion(repeated, { ...repeated.unlock, position: 1 }, 1));
+  assert.equal((await api(`test-taking/sessions/${sessionId}/runtime?preload=true`, { token: learner.token })).run.question, null);
   assert.ok(Number.isFinite(Date.parse(first.serverTime)));
   assert.equal(first.attemptId, repeated.attemptId, 'one active attempt across tabs');
   assert.equal(first.deadline ?? null, null, 'managed run has no overall attempt deadline');
@@ -254,6 +263,10 @@ try {
   assert.equal(revealed.run.question.expectedAnswer, firstQuestion.expectedAnswer);
   assert.equal(revealed.run.acceptingAnswers, false);
   assert.equal((await read(learner.token, attemptId)).questions[0].explanation, firstQuestion.explanation);
+  const revealEvent = await nextEvent(sse, subscription, event => event.stateVersion >= revealed.stateVersion);
+  assert.equal(revealEvent.unlock.expectedAnswer, firstQuestion.expectedAnswer);
+  assert.equal(revealEvent.unlock.answer, firstQuestion.expectedAnswer);
+  assert.equal(revealEvent.unlock.explanation, firstQuestion.explanation);
   const timedQuestion = controlledTest.questions[1];
   const secondQuestionOpened = await control(teacher.token, sessionId, 'current-question', { position: 1 });
   assert.equal(secondQuestionOpened.answeredStudentCount, 0);
@@ -266,7 +279,13 @@ try {
   const invisibleTimer = (await runtime(absent.token, sessionId)).run;
   assert.equal(invisibleTimer.questionDeadline ?? null, null);
   assert.equal(invisibleTimer.question ?? null, null);
-  await nextEvent(sse, subscription, event => event.stateVersion >= secondQuestionOpened.stateVersion);
+  const transition = await nextEvent(sse, subscription, event => event.stateVersion >= secondQuestionOpened.stateVersion);
+  assert.equal(transition.run.question, null);
+  assert.deepEqual(unlockQuestion(repeated, transition.unlock, 1), nextView.questions[0]);
+  const refreshed = await api(`test-taking/attempts/${attemptId}?preload=true&cached=true`, { token: learner.token });
+  assert.equal(refreshed.preload, undefined);
+  assert.equal(refreshed.unlock.key, transition.unlock.key);
+  assert.ok(refreshed.monitoringToken);
   const paused = (await control(teacher.token, sessionId, 'pause')).run;
   assert.equal(paused.paused, true);
   assert.equal(paused.questionDeadline ?? null, null);
@@ -304,9 +323,18 @@ try {
   const grading = await until('manual grading card', () => api(`grading/attempts/${attemptId}/grading`, { token: teacher.token }));
   assert.deepEqual(grading.questions[0].contentItems, items);
   const grade = await api(`grading/attempts/${attemptId}/grades`, { token: teacher.token, method: 'PUT', body: {
-    questionGrades: [{ questionId: controlledTest.questions[1].questionId, score: 0.5 }]
+    revision: grading.revision, questionGrades: [{ questionId: controlledTest.questions[1].questionId, score: 0.5 }]
   } });
   assert.equal(grade.grade.score, 1.5);
+  assert.equal(grade.revision, grading.revision + 1);
+  const staleChange = { questionGrades: [{ questionId: controlledTest.questions[1].questionId, score: 0 }] };
+  await api(`grading/attempts/${attemptId}/grades`, { token: teacher.token, method: 'PUT',
+    body: staleChange, statuses: [422] });
+  await api(`grading/attempts/${attemptId}/grades`, { token: teacher.token, method: 'PUT',
+    body: { ...staleChange, revision: grading.revision }, statuses: [409] });
+  const persistedGrade = await api(`grading/attempts/${attemptId}/grading`, { token: teacher.token });
+  assert.equal(persistedGrade.grade.score, 1.5);
+  assert.equal(persistedGrade.revision, grade.revision);
   const graded = await until('student grade visible', async () => (await history(learner.token)).find(
     row => row.sessionId === sessionId && row.grade?.score === 1.5));
   assert.deepEqual(graded.attempts[0].questionScores, { [firstQuestion.questionId]: 1, [timedQuestion.questionId]: 0.5 });
@@ -427,9 +455,20 @@ assert.equal(forward.questions.length, 1);
 const [auto, manual] = forwardTest.questions;
 await save(learner.token,id,auto.questionId,auto.expectedAnswer);
 const position = 'test-taking/attempts/'+id+'/position';
-await api(position,{token:learner.token,method:'PUT',body:{position:1}});
+const encrypted = await api(`test-taking/attempts/${id}?preload=true`, { token: learner.token });
+assert.equal(encrypted.unlock.answer, auto.expectedAnswer);
+assert.equal(encrypted.unlock.expectedAnswer, undefined);
+assert.equal(unlockQuestion(encrypted, encrypted.unlock, 0).answer, null);
+const moved = await api(position + '?preload=true',{token:learner.token,method:'PUT',body:{position:1}});
+assert.equal(moved.preload, undefined);
+assert.equal(moved.questions.length, 0);
+assert.equal(unlockQuestion(encrypted, moved.unlock, 1).questionId, manual.questionId);
 await api(position,{token:learner.token,method:'PUT',body:{position:0},statuses:[409]});
-await save(learner.token,id,manual.questionId,'Ответ для ручной проверки');
+const savedForward = await api(`test-taking/attempts/${id}/answers/${manual.questionId}?preload=true&renewMonitoring=true`,
+  { token: learner.token, method: 'PUT', body: { answer: 'Ответ для ручной проверки' } });
+assert.equal(savedForward.answeredCount, 2);
+assert.equal(savedForward.questions, undefined);
+assert.ok(savedForward.monitoringToken);
 const active = await read(learner.token,id);
 assert.equal(active.answeredCount,2);
 assert.equal(active.currentPosition,1);
@@ -442,13 +481,20 @@ await submit(learner.token,id);
 await submit(learner.token,id);
 const finished = await read(learner.token,id);
 assert.ok(finished.finishedAt && finished.monitoringToken);
+const afterSubmission = await api(`test-taking/attempts/${id}?preload=true`, { token: learner.token });
+assert.ok(!afterSubmission.unlock && !afterSubmission.preload);
+const timelinePath = `test-taking/sessions/${forwardId}/timeline?attemptId=${id}`;
+await api(timelinePath, { token: learner.token, statuses: [403] });
+await api(timelinePath, { token: otherTeacher.token, statuses: [404] });
+const actions = await api(timelinePath, { token: teacher.token });
+assert.deepEqual(actions.map(action => action.kind), ['Started', 'Answered', 'Navigated', 'Answered', 'Submitted']);
 const endLog = 'monitoring/attempts/'+id+'/monitoring-events';
 const opts = {method:'POST',token:finished.monitoringToken};
 await api(endLog,{...opts,body:{events:[buffered]}});
 await api(endLog,{...opts,body:{events:[{...buffered,eventId:randomUUID(),sequence:2,occurredAt:new Date(Date.parse(finished.finishedAt)+1).toISOString()}]},statuses:[409]});
 await api('monitoring/attempts/'+id+'/presence',{...opts,body:{pageInstanceId:buffered.pageInstanceId,sequence:2,visible:true,focused:true},statuses:[409]});
-await until('forward grading',()=>api('grading/attempts/'+id+'/grading',{token:teacher.token}));
-await api('grading/attempts/'+id+'/grades',{token:teacher.token,method:'PUT',body:{questionGrades:[{questionId:manual.questionId,score:1}]}});
+const forwardCard = await until('forward grading',()=>api('grading/attempts/'+id+'/grading',{token:teacher.token}));
+await api('grading/attempts/'+id+'/grades',{token:teacher.token,method:'PUT',body:{revision:forwardCard.revision,questionGrades:[{questionId:manual.questionId,score:1}]}});
 await until('forward grade in history',async()=>(await history(learner.token)).some(row=>row.sessionId===forwardId&&row.grade?.score===2));
 console.log('Только вперёд, ручная проверка, запоздалая доставка, запрет наблюдения после сдачи и история проверены.');
 
@@ -495,7 +541,9 @@ assert.ok(!protectedAttempt.monitoringToken);
 const encodedQuestion = protectedAttempt.questions[0];
 assert.equal(Buffer.from(encodedQuestion.content, 'base64').toString('utf8'), original.content);
 assert.equal(Buffer.from(encodedQuestion.answerPresentation.choices[0].text, 'base64').toString('utf8'), original.choices[0].text);
-await save(learner.token, protectedAttempt.attemptId, original.questionId, original.expectedAnswer);
+const unmonitored = await api('test-taking/attempts/' + protectedAttempt.attemptId + '/answers/' + original.questionId +
+  '?preload=true&renewMonitoring=true', {token:learner.token,method:'PUT',body:{answer:original.expectedAnswer}});
+assert.ok(!unmonitored.monitoringToken);
 assert.equal((await read(learner.token, protectedAttempt.attemptId)).questions[0].answer, original.expectedAnswer);
 await control(teacher.token, protectedId, 'runs/' + invitation.run.runId + '/finish');
 await until('protected attempt submitted', async () => (await read(learner.token, protectedAttempt.attemptId)).finishedAt);

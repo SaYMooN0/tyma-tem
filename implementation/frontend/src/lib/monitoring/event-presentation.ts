@@ -61,3 +61,19 @@ export function explanation(event: ConfirmedEvent) {
         : "Изменилась " + (event.payload.reason === "width_gap" ? "ширина" : "высота") + " видимой области окна.";
   }
 }
+
+import { PlayIcon, Edit02Icon, ArrowRight02Icon, CheckmarkCircle02Icon, Tick02Icon } from "$lib/icons/ui";
+import type { Entry } from "./timeline";
+
+export const actions = {
+  Started: { label: "Начало попытки", icon: PlayIcon },
+  Navigated: { label: "Переход к вопросу", icon: ArrowRight02Icon },
+  Answered: { label: "Ответ сохранён", icon: Tick02Icon },
+  Edited: { label: "Ответ изменён", icon: Edit02Icon },
+  Submitted: { label: "Работа сдана", icon: CheckmarkCircle02Icon },
+  ...eventInfo
+} satisfies Record<Entry["kind"], { label: string; icon: string }>;
+
+export const actionTypes = Object.keys(actions).filter((key): key is keyof typeof actions =>
+  Object.hasOwn(actions, key)
+);

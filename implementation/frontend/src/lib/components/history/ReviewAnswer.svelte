@@ -13,7 +13,7 @@
     answer: Answer | null | undefined;
     presentation: Presentation;
     token: string;
-    attemptId: string;
+    attemptId?: string;
   } = $props();
 
   const choices = $derived(new Map(presentation.choices.map((choice) => [choice.id, choice])));

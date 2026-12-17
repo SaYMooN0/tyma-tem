@@ -34,7 +34,8 @@ internal static class SseEndpoint
             await ApiError.Result(RuntimeErrors.NotFound).ExecuteAsync(http);
             return;
         }
-        using var subscription = stream.Subscribe(sessionId, teacher);
+        var preload = !teacher && AttemptEndpoints.Requested(http) != Delivery.Plain;
+        using var subscription = stream.Subscribe(sessionId, teacher, preload);
         var initial = await runtime.GetStateVersion(sessionId, user, teacher, ct);
         if (initial is not Ok<long> first) {
             await ApiError.Result(initial is Err error ? error : RuntimeErrors.NotFound).ExecuteAsync(http);
@@ -55,7 +56,7 @@ internal static class SseEndpoint
             http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
             http.Response.StatusCode = 200;
             http.Response.ContentType = "text/event-stream; charset=utf-8";
-            http.Response.Headers.CacheControl = "no-cache, no-transform";
+            http.Response.Headers.CacheControl = "private, no-store, no-transform";
             http.Response.Headers["X-Accel-Buffering"] = "no";
             await Send(http, stateVersion, false, connectionToken);
 
@@ -78,10 +79,15 @@ internal static class SseEndpoint
                 }
                 else {
                     var signal = await read;
-                    if (signal.Version > stateVersion)
-                        stateVersion = signal.Version.Value;
-                    await Send(http, stateVersion, signal.Presence, connectionToken);
                     read = subscription.Stream.Reader.ReadAsync(connectionToken).AsTask();
+                    if (signal.Version <= stateVersion) continue;
+                    if (signal.Version is long next) stateVersion = next;
+                    if (preload && signal.Delivery is not null &&
+                        await signal.Delivery.Value.WaitAsync(connectionToken) is { } delivery &&
+                        delivery.Keys.TryGetValue(user.Value, out var unlock)) {
+                        await Send(http, stateVersion, false, connectionToken, delivery, unlock);
+                    }
+                    else await Send(http, stateVersion, signal.Presence, connectionToken);
                 }
             }
         }
@@ -99,8 +105,11 @@ internal static class SseEndpoint
         }
     }
 
-    private static async Task Send(HttpContext http, long stateVersion, bool presence, CancellationToken ct) {
-        await http.Response.WriteAsync($"data: {AppJson.Write(new { stateVersion, presence })}\n\n", ct);
+    private static async Task Send(HttpContext http, long stateVersion, bool presence, CancellationToken ct,
+        QuestionBroadcast? delivery = null, QuestionUnlock? unlock = null) {
+        var data = delivery is null ? AppJson.Write(new { stateVersion, presence })
+            : AppJson.Write(new { stateVersion, presence, delivery.Run, delivery.ServerTime, unlock });
+        await http.Response.WriteAsync($"data: {data}\n\n", ct);
         await http.Response.Body.FlushAsync(ct);
     }
 }

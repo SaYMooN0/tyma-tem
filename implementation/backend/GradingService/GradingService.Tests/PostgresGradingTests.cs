@@ -52,18 +52,18 @@ public sealed class PostgresGradingTests
             await Assert.That(await OutboxCount()).IsEqualTo(0);
 
             var grades = new ManualGrade[] { new(question.QuestionId, 4m) };
-            var unauthorized = await repository.Save(attemptId, stranger, grades, CancellationToken.None);
+            var unauthorized = await repository.Save(attemptId, stranger, grades, ungraded.Work.Revision, CancellationToken.None);
             await Assert.That(unauthorized is Err { Kind: ErrKind.NotFound }).IsTrue();
             await Assert.That(await OutboxCount()).IsEqualTo(0);
 
             var concurrent = await Task.WhenAll(
-                repository.Save(attemptId, teacher, grades, CancellationToken.None),
-                repository.Save(attemptId, teacher, grades, CancellationToken.None));
+                repository.Save(attemptId, teacher, grades, ungraded.Work.Revision, CancellationToken.None),
+                repository.Save(attemptId, teacher, grades, ungraded.Work.Revision, CancellationToken.None));
             foreach (var result in concurrent) await Assert.That(Card(result).Work.Grade?.Version).IsEqualTo(1);
             await Assert.That(await OutboxCount()).IsEqualTo(1);
 
             var corrected = await repository.Save(attemptId, teacher,
-                [new ManualGrade(question.QuestionId, 5m)], CancellationToken.None);
+                [new ManualGrade(question.QuestionId, 5m)], 1, CancellationToken.None);
             await Assert.That(Card(corrected).Work.Grade?.Version).IsEqualTo(2);
 
             await Deliver(submission);
@@ -143,9 +143,62 @@ public sealed class PostgresGradingTests
             var prior = Card(await repository.Find(id, teacher, ct));
             await Assert.That(prior.Work.Submission.TestId.Value).IsEqualTo(testVersionId);
             await Assert.That(prior.Work.Grade?.Score).IsEqualTo(4m);
-            var updated = Card(await repository.Save(id, teacher, [new(question.QuestionId, 5m)], ct));
+            await Assert.That(prior.Work.Revision).IsEqualTo(0);
+            var updated = Card(await repository.Save(id, teacher, [new(question.QuestionId, 5m)], prior.Work.Revision, ct));
             await Assert.That(updated.Work.Grade?.Version).IsEqualTo(2);
             await Assert.That(updated.Work.Grade?.Score).IsEqualTo(5m);
+        }
+        finally {
+            await db.ExecuteAsync($"DROP SCHEMA {schema} CASCADE");
+        }
+    }
+
+    [Test]
+    public async Task ParallelPartialReviewsOnlyCommitOneChangeAndRejectStalePublishedCorrections() {
+        var connectionString = Environment.GetEnvironmentVariable("PLATFORM_TEST_POSTGRES");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            Skip.Test("Set PLATFORM_TEST_POSTGRES to run with PostgreSQL.");
+        var schema = $"test_grading_{Guid.NewGuid():N}";
+        await using var database = new PlatformDatabase(connectionString!, schema);
+        using var services = new ServiceCollection()
+            .AddLogging().AddSingleton(database).AddSingleton(TimeProvider.System)
+            .AddDatabase().AddMessaging().BuildServiceProvider();
+        var ct = CancellationToken.None;
+        await database.Migrate(services.GetServices<Migration>(), ct);
+        var repository = services.GetRequiredService<IGradingRepository>();
+        var now = DateTimeOffset.UtcNow;
+        var first = QuestionScoringTests.Create(QuestionType.FreeInput, GradingMode.Manual, "a");
+        var second = QuestionScoringTests.Create(QuestionType.FreeInput, GradingMode.Manual, "b");
+        var submission = new AttemptFinished(Guid.NewGuid(), Guid.NewGuid(), TestId.Create(Guid.NewGuid()), Guid.NewGuid(),
+            Guid.NewGuid(), 1, now.AddMinutes(-1), now, SubmissionReason.Manual, [first, second]);
+        var attempt = AttemptId.Create(submission.AttemptId);
+        var teacher = UserId.Create(submission.SupervisorId);
+        await using var db = await database.Open(ct);
+        try {
+            await using (var tx = await db.BeginTransactionAsync(ct)) {
+                var consumer = services.GetRequiredService<IKafkaEventHandler>();
+                await consumer.Handle(EventEnvelope.Parse(EventEnvelope.Write(Guid.NewGuid(), now, submission)), db, tx, ct);
+                await tx.CommitAsync(ct);
+            }
+            var original = Card(await repository.Find(attempt, teacher, ct)).Work;
+            var writes = await Task.WhenAll(
+                repository.Save(attempt, teacher, [new(first.QuestionId, 1m)], original.Revision, ct),
+                repository.Save(attempt, teacher, [new(first.QuestionId, 0m)], original.Revision, ct));
+            await Assert.That(writes.Count(r => r is Err { Kind: ErrKind.Conflict })).IsEqualTo(1);
+            var winner = Card(writes.Single(r => r is Ok<GradingCard>)).Work;
+            await Assert.That(winner.Revision).IsEqualTo(1);
+            await Assert.That(winner.Grade).IsNull();
+            await Assert.That(await db.ExecuteScalarAsync<int>("SELECT count(*)::int FROM outbox")).IsEqualTo(0);
+
+            var final = Card(await repository.Save(attempt, teacher, [new(second.QuestionId, 2m)], winner.Revision, ct)).Work;
+            await Assert.That(final.Revision).IsEqualTo(2);
+            await Assert.That(final.Grade?.Version).IsEqualTo(1);
+            var stale = await repository.Save(attempt, teacher, [new(second.QuestionId, 3m)], winner.Revision, ct);
+            await Assert.That(stale is Err { Code: "grading_conflict" }).IsTrue();
+            var persisted = Card(await repository.Find(attempt, teacher, ct)).Work;
+            await Assert.That(persisted.Points[0]).IsEqualTo(winner.Points[0]);
+            await Assert.That(persisted.Points[1]).IsEqualTo(2m);
+            await Assert.That(await db.ExecuteScalarAsync<int>("SELECT count(*)::int FROM outbox")).IsEqualTo(1);
         }
         finally {
             await db.ExecuteAsync($"DROP SCHEMA {schema} CASCADE");

@@ -12,6 +12,7 @@ public interface IMonitoringRepository
         AttemptScope attempt, PresenceSample sample, DateTimeOffset startedAt, DateTimeOffset now, CancellationToken ct);
 
     Task<ErrOr<AttemptLog>> GetAttempt(AttemptId attempt, UserId supervisor, int offset, int limit, CancellationToken ct);
-    Task<ErrOr<SignalPage>> GetSession(SessionId session, UserId supervisor, int offset, int limit, CancellationToken ct);
+    Task<ErrOr<SignalPage>> GetSession(SessionId session, UserId supervisor, int offset, int limit, CancellationToken ct,
+        DateTimeOffset? after = null, int? known = null);
     Task GatherDue(DateTimeOffset now, CancellationToken ct);
 }

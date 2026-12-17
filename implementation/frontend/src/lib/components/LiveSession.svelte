@@ -1,17 +1,19 @@
 <script lang="ts">
+  import { setContext } from "svelte";
+  import { protectedContent, restrictAttempt } from "./session/protection";
   import { onMount, tick } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { modes } from "$lib/ts/schedule";
-  import { localTime, messageOf } from "$lib/api";
-  import { ApiTestTakingService as taking, type Attempt, type Runtime } from "$lib/ts/backend/test-taking";
+  import { messageOf } from "$lib/api";
+  import { ApiTestTakingService as taking, openAttempt, type Attempt, type Runtime } from "$lib/ts/backend/test-taking";
   import { ApiSessionsService as sessions, type Session } from "$lib/ts/backend/sessions";
   import type { Answer } from "$lib/ts/backend/questions";
   import { failureText } from "$lib/ts/backend-result";
   import ContentReader from "./content/ContentReader.svelte";
-  import { ApiResultsService } from "$lib/ts/backend/results";
+  import SubmissionReceipt from "./history/SubmissionReceipt.svelte";
   import { answerText } from "../answers";
   import { questionTimeLeft, secondsUntil } from "../managed";
-  import { subscribe } from "../session-stream";
+  import { subscribe, type SessionUpdate } from "../session-stream";
   import { monitor } from "../monitoring-client";
   import ConfirmAction from "./ConfirmAction.svelte";
   import { logout } from "$lib/ts/navigation";
@@ -31,6 +33,10 @@
   let { token, selected, teacher, onSessionChange }: Props = $props();
   let live = $state<Runtime>();
   let work = $state<Attempt>();
+  setContext(protectedContent, () => !!work?.obfuscationEnabled && !work?.finishedAt && !teacher);
+  $effect(() => {
+    if (!teacher && work?.blockSuspiciousActions && !work.finishedAt) return restrictAttempt(document);
+  });
   let connection = $state<"idle" | "connecting" | "connected" | "reconnecting">("idle");
   let error = $state("");
   let monitoringIssue = $state("");
@@ -38,36 +44,7 @@
 
   let busy = $state(false);
   let dirty = $state(false);
-  let resultText = $state("");
   const exhausted = $derived(live?.remainingAttempts === 0 && !live.activeAttemptId);
-  $effect(() => {
-    const attemptId = work?.finishedAt ? work.attemptId : undefined;
-    resultText = "";
-    if (teacher || (!attemptId && !exhausted)) return;
-    const controller = new AbortController();
-    let timer: number;
-    async function readResult() {
-      const result = await ApiResultsService.history(fetch, token, controller.signal);
-      if (controller.signal.aborted) return;
-      const session = result.isOk ? result.items.find((row) => row.sessionId === selected.sessionId) : undefined;
-      const attempt = attemptId ? session?.attempts.find((a) => a.attemptId === attemptId) : session;
-      if (attempt?.grade) resultText = "Проверено · " + attempt.grade.score + " из " + attempt.grade.maxScore;
-      else if (attempt?.status === "Graded") resultText = "Проверено · Баллы скрыты";
-      else {
-        resultText = !result.isOk
-          ? "Связь потеряна. Повторяем запрос…"
-          : attempt?.status === "Pending"
-            ? "На проверке"
-            : "Ожидаем результат";
-        timer = window.setTimeout(readResult, 3500);
-      }
-    }
-    void readResult();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  });
   async function savePending(finishing = false) {
     if (!dirty || questionRemaining === 0 || (managed && run?.answerRevealed)) return true;
     if (!work || !currentQuestion || answerLocked) return false;
@@ -134,6 +111,17 @@
   let anotherUpdate = false;
   let attemptRead = 0;
   let lastRefresh = 0;
+  let monitoringRefresh = 0;
+  let renewOnSave = 0;
+  function renewed(token: string) {
+    monitoringToken = token;
+    // Spread renewal across ordinary saves. A student who does not answer
+    // still refreshes in time for the three-minute monitoring token.
+    renewOnSave = Date.now() + 70000 + Math.random() * 65000;
+    monitoringRefresh = Date.now() + 145000 + Math.random() * 10000;
+  }
+  let rosterUpdate: number | undefined;
+  let opening = $state(false);
   let attemptRunId: string | undefined;
   let automaticStartRunId: string | undefined;
   let monitoredAttemptId: string | undefined;
@@ -147,7 +135,7 @@
   const managed = $derived(live?.navigation === "SharedAndControlled" || work?.navigation === "SharedAndControlled");
   const waiting = $derived(run?.currentPosition === -1);
   const closed = $derived(isClosed(live?.status ?? selected.status));
-  const locked = $derived(busy || connection === "reconnecting" || loading || Boolean(refreshError));
+  const locked = $derived(busy || opening || connection === "reconnecting" || loading || Boolean(refreshError));
   const currentQuestion = $derived.by(() => {
     if (!work) return undefined;
     if (!managed || work.finishedAt)
@@ -203,7 +191,7 @@
       monitoredAttemptId = undefined;
       return;
     }
-    monitoringToken = updated.monitoringToken;
+    renewed(updated.monitoringToken);
     if (monitoredAttemptId !== updated.attemptId) {
       collector?.stop();
       monitoredAttemptId = updated.attemptId;
@@ -233,10 +221,70 @@
   async function loadAttempt(id: string) {
     const request = ++attemptRead;
     const runId = run?.runId;
-    const data = await taking.attempt(fetch, token, id, lifetime.signal);
+    const cached = work?.attemptId === id ? work.preload : undefined;
+    const data = await taking.attempt(fetch, token, id, lifetime.signal, cached);
     if (request !== attemptRead || lifetime.signal.aborted) return;
     if (data.isOk) acceptAttempt(data, runId);
     else refreshError = failureText(data);
+  }
+
+  async function onUpdate(event: SessionUpdate, reconnected: boolean) {
+    if (lifetime.signal.aborted) return;
+    if (reconnected || !live) return refresh();
+    if (event.presence && teacher) {
+      // A room may join or save at once. Refresh the teacher's counts at most twice a second.
+      rosterUpdate ??= window.setTimeout(() => {
+        rosterUpdate = undefined;
+        void refresh();
+      }, 500);
+      return;
+    }
+    if (event.stateVersion <= live.stateVersion) return;
+    const { run: next, serverTime, unlock } = event;
+    if (
+      teacher ||
+      !work?.preload ||
+      busy ||
+      refreshing ||
+      !next ||
+      !serverTime ||
+      !unlock ||
+      work.finishedAt ||
+      !live.admitted ||
+      attemptRunId !== next.runId ||
+      unlock.position !== next.currentPosition ||
+      unlock.attemptId !== work.attemptId ||
+      next.questionCount !== work.questionCount
+    )
+      return refresh();
+
+    const request = ++attemptRead;
+    opening = true;
+    try {
+      const updated = await openAttempt({
+        ...work,
+        isOk: true,
+        serverTime,
+        currentPosition: next.currentPosition,
+        unlock
+      });
+      if (lifetime.signal.aborted || request !== attemptRead) return;
+      if (!updated.isOk) return refresh();
+      if (next.currentPosition !== work.currentPosition) error = "";
+      work = updated;
+      live = {
+        ...live,
+        stateVersion: event.stateVersion,
+        run: next,
+        status: next.paused ? "Paused" : "Running",
+        serverTime
+      };
+      syncTime(serverTime);
+      lastRefresh = Date.now();
+      refreshError = "";
+    } finally {
+      opening = false;
+    }
   }
 
   function syncSubscription() {
@@ -251,13 +299,7 @@
     if (eventStream) return;
     eventStream = new AbortController();
     connection = "connecting";
-    void subscribe(
-      selected.sessionId,
-      token,
-      eventStream.signal,
-      (state) => (connection = state),
-      () => void refresh()
-    );
+    void subscribe(selected.sessionId, token, eventStream.signal, (state) => (connection = state), onUpdate);
   }
 
   async function refresh() {
@@ -321,15 +363,13 @@
     }
   }
 
-  async function action(runAction: () => Promise<void>) {
+  async function action(runAction: () => Promise<void | "applied">) {
     if (busy) return;
     busy = true;
     error = "";
 
     try {
-      await runAction();
-
-      await refresh();
+      if ((await runAction()) !== "applied") await refresh();
     } catch (reason) {
       error = messageOf(reason);
       await refresh();
@@ -365,8 +405,14 @@
         error = failureText(started);
         return;
       }
-      if (!lifetime.signal.aborted) acceptAttempt(started, runId);
       startKey = undefined;
+      if (lifetime.signal.aborted || run?.runId !== runId) return;
+      attemptRead++;
+      acceptAttempt(started, runId);
+      if (!live || started.finishedAt || (managed && started.currentPosition !== run?.currentPosition)) return;
+      live.activeAttemptId = started.attemptId;
+      syncSubscription();
+      return "applied" as const;
     });
   }
 
@@ -375,12 +421,23 @@
     if (!work || !questionId || answerLocked) return Promise.resolve();
     const id = work.attemptId;
     return action(async () => {
-      const result = await taking.save(fetch, token, id, questionId, answer);
+      const renew = monitoredAttemptId === id && Date.now() >= renewOnSave;
+      const result = await taking.save(fetch, token, id, questionId, answer, renew);
       if (!result.isOk) {
         error = failureText(result);
         return;
       }
-      await loadAttempt(id);
+      if (!work || work.finishedAt || work.attemptId !== id || currentQuestion?.questionId !== questionId) return;
+      attemptRead++;
+      syncTime(result.serverTime);
+      if (result.monitoringToken) {
+        renewed(result.monitoringToken);
+        work.monitoringToken = result.monitoringToken;
+      }
+      work.answeredCount = result.answeredCount;
+      work.answeredPositions = result.answeredPositions;
+      currentQuestion.answer = answer;
+      return "applied" as const;
     });
   }
 
@@ -400,12 +457,16 @@
     if (!work || work.finishedAt || locked || closed) return;
     const id = work.attemptId;
     return action(async () => {
-      const result = await taking.position(fetch, token, id, position);
+      const result = await taking.position(fetch, token, id, position, work?.preload);
       if (!result.isOk) {
         error = failureText(result);
         return;
       }
-      await loadAttempt(id);
+      if (!work || work.finishedAt || work.attemptId !== id || result.finishedAt) return;
+      attemptRead++;
+      syncTime(result.serverTime);
+      work = { ...result, monitoringToken: work.monitoringToken };
+      return "applied" as const;
     });
   }
 
@@ -436,7 +497,6 @@
         error = failureText(result);
         return;
       }
-      await loadAttempt(id);
     });
   }
 
@@ -447,10 +507,26 @@
       now = serverNow();
     }, 250);
     const recovery = setInterval(() => {
-      if (connection !== "connected" || Date.now() - lastRefresh >= 15000) void refresh();
+      if (busy || opening) return;
+      if (
+        connection !== "connected" ||
+        refreshError ||
+        Date.now() - lastRefresh >= (waiting ? 5000 : 15000) ||
+        (monitoredAttemptId && Date.now() >= monitoringRefresh)
+      )
+        void refresh();
     }, 3000);
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!document.hidden && !busy) void refresh();
+      },
+      { signal: lifetime.signal }
+    );
+    window.addEventListener("online", () => void refresh(), { signal: lifetime.signal });
     return () => {
       lifetime.abort();
+      clearTimeout(rosterUpdate);
       eventStream?.abort();
       collector?.stop();
       clearInterval(timer);
@@ -589,23 +665,28 @@
         <p>Первый вопрос появится автоматически, когда преподаватель откроет его.</p>
         {@render connectedCount()}
       {:else if !work || work.finishedAt}
-        {#if work?.finishedAt}
-          <p>Попытка №{work.attemptNumber} сдана {localTime(work.finishedAt)}.</p>
-          <p role="status">{resultText || "Уточняем результат…"}</p>
-          <div><a class="button" href={"/history?attempt=" + work.attemptId}>Ответы и результат</a></div>
-        {:else if exhausted}
-          <p>Попытки закончились. {resultText}</p>
-          <a href={"/history?session=" + selected.sessionId}>К результатам</a>
+        {#if work?.finishedAt || exhausted}
+          <SubmissionReceipt
+            {token}
+            session={selected}
+            {work}
+            {closed}
+            {managed}
+            remaining={live?.remainingAttempts}
+            canStart={live?.canStart}
+          />
         {/if}
         {#if !managed && live?.canStart}<p>
             {modes[live.navigation ?? ""]}{#if live.attemptDurationSeconds}
               {" · На попытку " + formatTime(live.attemptDurationSeconds)}{/if}
           </p>{/if}
-        {#if live?.remainingAttempts != null && !managed}<p>Осталось попыток: {live.remainingAttempts}</p>{/if}
+        {#if live?.remainingAttempts != null && !managed && !work?.finishedAt && !exhausted}<p>
+            Осталось попыток: {live.remainingAttempts}
+          </p>{/if}
         {#if live?.canStart && !closed}
           {#if managed && busy}<p role="status">Открываем вопрос…</p>{:else}
             <div>
-              <button class="primary" disabled={locked} onclick={startWork}>
+              <button class:primary={!work?.finishedAt} disabled={locked} onclick={startWork}>
                 {managed ? "Открыть вопрос" : work?.finishedAt ? "Начать новую попытку" : "Начать тест"}
               </button>
             </div>
@@ -752,7 +833,8 @@
     color: var(--warning);
   }
   .intro {
-    padding-block: 2rem;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: clamp(1rem, 3vh, 2rem);
   }
   .student-question {
     display: grid;

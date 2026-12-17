@@ -73,3 +73,94 @@ test("invalid question encodings do not reach the renderer", async () => {
     assert.deepEqual(result, { isOk: false, errKey: "FetchErr", fetchErrCase: "InvalidResponse" });
   }
 });
+
+async function encrypted() {
+  const keys = [crypto.getRandomValues(new Uint8Array(32)), crypto.getRandomValues(new Uint8Array(32))];
+  const attemptId = crypto.randomUUID();
+  const questions = attempt(true).questions;
+  const preload = await Promise.all(
+    questions.map(async (q, position) => {
+      const key = await crypto.subtle.importKey("raw", keys[position], "AES-GCM", false, ["encrypt"]);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const data = JSON.stringify({ ...q, position, answer: null, explanation: undefined, expectedAnswer: undefined });
+      const body = await crypto.subtle.encrypt(
+        {
+          name: "AES-GCM",
+          iv,
+          additionalData: new TextEncoder().encode(attemptId + ":" + position)
+        },
+        key,
+        new TextEncoder().encode(data)
+      );
+      return Buffer.concat([iv, new Uint8Array(body)]).toString("base64");
+    })
+  );
+  const unlocks = keys.map((key, position) => ({
+    position,
+    attemptId,
+    key: Buffer.from(key).toString("base64"),
+    answer: null
+  }));
+  const wire = {
+    ...attempt(),
+    attemptId,
+    questions: [],
+    questionCount: 2,
+    currentPosition: 0,
+    preload,
+    unlock: unlocks[0]
+  };
+  return { wire, unlocks };
+}
+
+test("encrypted start, move and refreshed key restore only the current question and discard the key", async () => {
+  const { wire, unlocks } = await encrypted();
+  const first = await taking.start(
+    async (url) => {
+      assert.match(String(url), /preload=true/);
+      return Response.json(wire);
+    },
+    "token",
+    "session",
+    "key"
+  );
+  if (!first.isOk) assert.fail("Cannot start");
+  assert.equal(first.questions.length, 1);
+  assert.equal(first.questions[0].content, attempt().questions[0].content);
+  assert.equal(first.questions[0].expectedAnswer, undefined);
+  assert.equal("unlock" in first, false);
+  const next = { ...wire, preload: undefined, currentPosition: 1, unlock: { ...unlocks[1], answer: "a" } };
+  const moved = await taking.position(async () => Response.json(next), "token", wire.attemptId, 1, first.preload);
+  if (!moved.isOk) assert.fail("Cannot move");
+  assert.equal(moved.questions[0].content, "Сколько?");
+  assert.equal(moved.questions[0].answer, "a");
+  assert.deepEqual(moved.preload, wire.preload);
+  const review = await taking.attempt(
+    async (url) => {
+      assert.match(String(url), /cached=true/);
+      return Response.json({ ...next, unlock: { ...next.unlock, expectedAnswer: "b" } });
+    },
+    "token",
+    wire.attemptId,
+    undefined,
+    moved.preload
+  );
+  if (!review.isOk) assert.fail("Cannot refresh");
+  assert.equal(review.questions[0].expectedAnswer, "b");
+});
+
+test("a corrupted packet, mismatched key, position or attempt never reaches the renderer", async () => {
+  const { wire, unlocks } = await encrypted();
+  const corrupted = Buffer.from(wire.preload[0], "base64");
+  corrupted[14] ^= 1;
+  for (const invalid of [
+    { ...wire, preload: [corrupted.toString("base64"), wire.preload[1]] },
+    { ...wire, unlock: { ...wire.unlock, key: unlocks[1].key } },
+    { ...wire, currentPosition: 1 },
+    { ...wire, attemptId: crypto.randomUUID() },
+    { ...wire, preload: undefined }
+  ]) {
+    const response = await taking.attempt(async () => Response.json(invalid), "token", wire.attemptId);
+    assert.deepEqual(response, { isOk: false, errKey: "FetchErr", fetchErrCase: "InvalidResponse" });
+  }
+});

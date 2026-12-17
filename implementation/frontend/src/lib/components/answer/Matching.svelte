@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { getContext } from "svelte";
+  import { protectedContent } from "../session/protection";
+  const protectedNow = getContext<(() => boolean) | undefined>(protectedContent);
+  const scope = $props.id();
   import { Delete02Icon } from "$lib/icons/ui";
   import type { Presentation } from "$lib/ts/backend/questions";
   import Icon from "../Icon.svelte";
@@ -119,12 +123,17 @@
           class:paired
           class:active={picked === id || (paired && active === key) || pointer.drag?.id === id || over === id}
         >
-          <ChoiceView {option} {token} {attemptId} />
+          <ChoiceView labelId={scope + "-" + column + "-" + i} {option} {token} {attemptId} />
           <button
             type="button"
             class="point"
             aria-pressed={picked === id}
-            aria-label={(option.text || "Элемент " + (i + 1)) + (paired ? ", пара " + number : "")}
+            aria-label={protectedNow?.()
+              ? undefined
+              : (option.text || "Элемент " + (i + 1)) + (paired ? ", пара " + number : "")}
+            aria-labelledby={protectedNow?.()
+              ? scope + "-" + column + "-" + i + (paired ? " " + scope + "-pair-" + number : "")
+              : undefined}
             title="Соединить или выделить пару"
             onpointerdown={(e) => pointer.start(e, id)}
             {...pointer.events}
@@ -133,6 +142,8 @@
             }}
             onkeydown={(e) => keys(e, id)}
           >
+            {#if paired && column === 0}<span id={scope + "-pair-" + number} class="visually-hidden">Пара {number}</span
+              >{/if}
             <span class="dot">{paired ? number : ""}</span>
           </button>
         </div>

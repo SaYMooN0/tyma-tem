@@ -31,6 +31,8 @@ export type Attempt = {
   monitoringToken?: string | null;
   monitoringEnabled: boolean;
   obfuscationEnabled: boolean;
+  blockSuspiciousActions?: boolean;
+  preload?: string[];
 };
 export type Runtime = {
   sessionId: string;
@@ -71,15 +73,63 @@ export type Runtime = {
   canStart?: boolean;
 };
 
+export type QuestionUnlock = Pick<DeliveredQuestion, "position" | "answer" | "expectedAnswer" | "explanation"> & {
+  attemptId: string;
+  key: string;
+};
+type WireAttempt = Attempt & { unlock?: QuestionUnlock };
+type SaveReceipt = Pick<Attempt, "answeredCount" | "answeredPositions" | "serverTime" | "monitoringToken">;
+
+function bytes(text: string) {
+  const binary = atob(text);
+  const buffer = new Uint8Array(binary.length);
+  for (let i = 0; i < buffer.length; i++) buffer[i] = binary.charCodeAt(i);
+  return buffer;
+}
+
+// Keep encrypted packets only for the lifetime of this attempt. A key never enters component state or storage.
+export async function openAttempt(
+  result: BackendResult<Failure, WireAttempt>,
+  cached?: string[]
+): Promise<BackendResult<Failure, Attempt>> {
+  if (!result.isOk || !result.unlock) return decodeAttempt(result);
+  try {
+    const { unlock, ...attempt } = result;
+    const { attemptId, position, answer, expectedAnswer, explanation } = unlock;
+    const preload = result.preload ?? cached;
+    if (
+      attemptId !== attempt.attemptId ||
+      position !== attempt.currentPosition ||
+      preload?.length !== attempt.questionCount ||
+      !preload?.[position] ||
+      attempt.finishedAt
+    )
+      throw new Error();
+    const packet = bytes(preload[position]);
+    const key = await crypto.subtle.importKey("raw", bytes(unlock.key), "AES-GCM", false, ["decrypt"]);
+    const data = await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: packet.subarray(0, 12),
+        additionalData: new TextEncoder().encode(attemptId + ":" + position)
+      },
+      key,
+      packet.subarray(12)
+    );
+    const question: DeliveredQuestion = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data));
+    if (question.position !== position || !question.questionId) throw new Error();
+    return decodeAttempt({ ...attempt, preload, questions: [{ ...question, answer, expectedAnswer, explanation }] });
+  } catch {
+    return { isOk: false, errKey: "FetchErr", fetchErrCase: "InvalidResponse" };
+  }
+}
+
 function decodeAttempt(result: BackendResult<Failure, Attempt>): BackendResult<Failure, Attempt> {
   if (!result.isOk || !result.obfuscationEnabled || result.finishedAt) return result;
 
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   function decode(text: string) {
-    const binary = atob(text);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
-    return decoder.decode(bytes);
+    return decoder.decode(bytes(text));
   }
 
   function decodeBlock(block: ContentItem) {
@@ -139,7 +189,7 @@ class TestTakingService extends ApiBackendService {
     return this.POST<Failure, { sessionId: string }>(f, "/admissions", { code, sessionId }, { token });
   }
   runtime(f: typeof fetch, token: string, id: string, signal?: AbortSignal) {
-    return this.GET<Failure, Runtime>(f, `/sessions/${id}/runtime`, { token, signal });
+    return this.GET<Failure, Runtime>(f, `/sessions/${id}/runtime?preload=true`, { token, signal });
   }
   control(f: typeof fetch, token: string, id: string, command: string, payload?: unknown, idempotencyKey?: string) {
     const path = `/sessions/${id}/${command}`;
@@ -147,19 +197,46 @@ class TestTakingService extends ApiBackendService {
       ? this.PUT<Failure, Runtime>(f, path, payload, { token })
       : this.POST<Failure, Runtime>(f, path, payload, { token, idempotencyKey });
   }
-  attempt(f: typeof fetch, token: string, id: string, signal?: AbortSignal) {
-    return this.GET<Failure, Attempt>(f, "/attempts/" + id, { token, signal }).then(decodeAttempt);
+  async attempt(
+    f: typeof fetch,
+    token: string,
+    id: string,
+    signal?: AbortSignal,
+    cached?: string[]
+  ): Promise<BackendResult<Failure, Attempt>> {
+    const suffix = cached ? "?preload=true&cached=true" : "?preload=true";
+    const response = await this.GET<Failure, WireAttempt>(f, "/attempts/" + id + suffix, { token, signal });
+    const result = await openAttempt(response, cached);
+    if (cached && response.isOk && !result.isOk && !signal?.aborted) return this.attempt(f, token, id, signal);
+    return result;
   }
   start(f: typeof fetch, token: string, sessionId: string, idempotencyKey: string) {
-    return this.POST<Failure, Attempt>(f, "/attempts/start", { sessionId }, { token, idempotencyKey }).then(
-      decodeAttempt
+    return this.POST<Failure, WireAttempt>(
+      f,
+      "/attempts/start?preload=true",
+      { sessionId },
+      { token, idempotencyKey }
+    ).then(openAttempt);
+  }
+  save(f: typeof fetch, token: string, id: string, questionId: string, answer: Answer, renewMonitoring = false) {
+    return this.PUT<Failure, SaveReceipt>(
+      f,
+      `/attempts/${id}/answers/${questionId}?preload=true` + (renewMonitoring ? "&renewMonitoring=true" : ""),
+      { answer },
+      { token }
     );
   }
-  save(f: typeof fetch, token: string, id: string, questionId: string, answer: Answer) {
-    return this.PUT<Failure, EmptySuccess>(f, `/attempts/${id}/answers/${questionId}`, { answer }, { token });
-  }
-  position(f: typeof fetch, token: string, id: string, position: number) {
-    return this.PUT<Failure, EmptySuccess>(f, `/attempts/${id}/position`, { position }, { token });
+  async position(f: typeof fetch, token: string, id: string, position: number, cached?: string[]) {
+    const suffix = cached ? "?preload=true" : "";
+    const response = await this.PUT<Failure, WireAttempt>(
+      f,
+      `/attempts/${id}/position` + suffix,
+      { position },
+      { token }
+    );
+    const result = await openAttempt(response, cached);
+    if (response.isOk && !result.isOk) return this.attempt(f, token, id);
+    return result;
   }
   submit(f: typeof fetch, token: string, id: string) {
     return this.POST<Failure, EmptySuccess>(f, `/attempts/${id}/submit`, undefined, { token });

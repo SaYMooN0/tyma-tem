@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { getContext, onMount } from "svelte";
+  import { protectedContent } from "../session/protection";
+  const protectedNow = getContext<(() => boolean) | undefined>(protectedContent);
   import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
   import { Compartment, EditorState, Transaction } from "@codemirror/state";
   import { EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
@@ -51,8 +53,10 @@
 
   onMount(() => {
     const editable = Boolean(onChange);
+    const root = !editable && protectedNow?.() && mount.attachShadow ? mount.attachShadow({ mode: "open" }) : undefined;
     const view = new EditorView({
-      parent: mount,
+      root,
+      parent: root ?? mount,
       state: EditorState.create({
         doc: value,
         extensions: [

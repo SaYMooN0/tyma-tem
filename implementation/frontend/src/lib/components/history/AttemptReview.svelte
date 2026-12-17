@@ -53,7 +53,7 @@
       <span>Попытка №{details.attemptNumber}</span>
       {#if !visible || !attempt?.grade}<span>Отвечено {details.answeredCount} из {details.questionCount}</span>{/if}
       <time datetime={details.finishedAt ?? undefined}>{localTime(details.finishedAt)}</time>
-      {#if attempt}<strong>{statuses[attempt.status] ?? attempt.status}</strong>{/if}
+      {#if attempt}<strong>{visible ? (statuses[attempt.status] ?? attempt.status) : "Сдано"}</strong>{/if}
     </div>
   </div>
   <div class="score" role="status">
@@ -65,7 +65,7 @@
       <span class="quiet">{summary.selectedAttemptId === attemptId ? "Итоговые баллы" : "Баллы за попытку"}</span>
       <strong class="numeric">{points(attempt.grade)}</strong>
     {:else}
-      Оценки пока нет
+      Баллы появятся после проверки
     {/if}
   </div>
 </div>

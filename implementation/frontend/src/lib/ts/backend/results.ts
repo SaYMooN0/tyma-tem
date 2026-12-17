@@ -35,8 +35,8 @@ class ResultsService extends ApiBackendService {
   constructor() {
     super("results");
   }
-  sheet(f: typeof fetch, token: string, id: string) {
-    return this.GET<Failure, Results>(f, `/sessions/${id}/results`, { token });
+  sheet(f: typeof fetch, token: string, id: string, signal?: AbortSignal) {
+    return this.GET<Failure, Results>(f, `/sessions/${id}/results`, { token, signal });
   }
   history(f: typeof fetch, token: string, signal?: AbortSignal) {
     return this.GET<Failure, { items: StudentResult[] }>(f, "/me/results", { token, signal });

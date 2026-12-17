@@ -2,5 +2,6 @@
 
 public sealed record SignalPage(
     IReadOnlyList<RecordedSignal> Items,
-    int? NextOffset
+    int? NextOffset,
+    bool Delta = false
 );

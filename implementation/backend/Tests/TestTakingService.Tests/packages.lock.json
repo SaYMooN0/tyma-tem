@@ -238,6 +238,15 @@
           "Shared.Infrastructure.Postgres": "[1.0.0, )"
         }
       },
+      "testtakingservice.application": {
+        "type": "Project",
+        "dependencies": {
+          "Shared.WebApplication": "[1.0.0, )",
+          "TestTakingService.Core": "[1.0.0, )",
+          "TestTakingService.Database": "[1.0.0, )",
+          "TestTakingService.Messaging": "[1.0.0, )"
+        }
+      },
       "testtakingservice.core": {
         "type": "Project",
         "dependencies": {
@@ -249,6 +258,14 @@
         "dependencies": {
           "Shared.WebApplication": "[1.0.0, )",
           "TestTakingService.Core": "[1.0.0, )"
+        }
+      },
+      "testtakingservice.messaging": {
+        "type": "Project",
+        "dependencies": {
+          "Shared.Infrastructure.Kafka": "[1.0.0, )",
+          "TestTakingService.Core": "[1.0.0, )",
+          "TestTakingService.Database": "[1.0.0, )"
         }
       },
       "Confluent.Kafka": {
