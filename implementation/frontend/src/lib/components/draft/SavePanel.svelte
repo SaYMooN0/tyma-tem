@@ -141,6 +141,17 @@
     .status {
       font-size: 0.75rem;
     }
+    .save:has(.failed) {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .status.failed {
+      flex-basis: 100%;
+      justify-content: center;
+      text-align: center;
+      gap: 0.125rem;
+      margin-right: 0;
+    }
     .save :global(button) {
       padding-inline: 0.5rem;
       font-size: 0.8125rem;

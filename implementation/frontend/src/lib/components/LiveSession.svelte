@@ -593,13 +593,15 @@
       <div class="title">
         <h1 tabindex="-1" id="active-session-title" title={selected.name}>{selected.name}</h1>
         <div class="line">
-          <small role="status"
-            >{work && !work.finishedAt && currentQuestion
-              ? managed
-                ? "Вопросы переключает преподаватель"
-                : modes[work.navigation]
-              : studentStatus}</small
-          >
+          {#if !loading}
+            <small role="status"
+              >{work && !work.finishedAt && currentQuestion
+                ? managed
+                  ? "Вопросы переключает преподаватель"
+                  : modes[work.navigation]
+                : studentStatus}</small
+            >
+          {/if}
           {#if connection !== "idle" && !work?.finishedAt && !exhausted}
             <small
               role="status"
