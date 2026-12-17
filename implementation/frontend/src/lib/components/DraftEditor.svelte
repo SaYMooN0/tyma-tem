@@ -249,6 +249,7 @@
   );
   const local = untrack(() => backup.read());
   let storageError = $state(false);
+  let resetKey = $state(0);
   let recovered = $state(false);
   let stale = $state(!!local && local.revision !== untrack(() => revision));
   function openLatest() {
@@ -265,6 +266,7 @@
       content.questions = copy.questions;
       content.structure = copy.structure;
       content.settings.questionOrder = copy.settings.questionOrder;
+      resetKey++;
       recovered = true;
     }
     stale = false;
@@ -449,7 +451,6 @@
       list.push("Изменён порядок выдачи вопросов");
     return list;
   });
-  let resetKey = $state(0);
   function revert() {
     content = JSON.parse(savedContent);
     resetKey++;
