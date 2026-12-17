@@ -128,6 +128,9 @@
 <svelte:head><title>{registering ? "Регистрация" : "Вход"} · tthack</title></svelte:head>
 
 <section class="auth">
+  <div class="art">
+    <div class="brand"><img src="/tthack.png" alt="" width="42" height="38" />tthack</div>
+  </div>
   <form bind:this={form} onsubmit={submit} oninput={edit} novalidate aria-busy={saving}>
     <fieldset disabled={saving}>
       <header>
@@ -248,17 +251,49 @@
     --danger: #b74050;
     height: 100dvh;
     overflow-y: auto;
-    scrollbar-gutter: stable both-edges;
+    scrollbar-gutter: stable;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    background: linear-gradient(to right, var(--editor-surface) 50%, var(--surface) 50%);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .art {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    background: radial-gradient(ellipse at 40% 42%, #e1edff, #f3f7ff 72%, #eef6fb);
+  }
+  .art::before,
+  .art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .art::before {
+    background: radial-gradient(circle, #7295c83b 1px, transparent 1.3px) center / 24px 24px;
+    mask-image: radial-gradient(ellipse, black 28%, transparent 76%);
+  }
+  .art::after {
+    background: url("/login-cards.svg") center / min(83%, 76dvh, 42rem) auto no-repeat;
+  }
+  .brand {
+    position: absolute;
+    top: clamp(1.5rem, 5vh, 3.5rem);
+    left: clamp(1.5rem, 3.5vw, 4rem);
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    color: var(--text);
+    font-size: 1.5rem;
+    letter-spacing: -0.045em;
+    font-weight: 800;
+  }
+  .brand img {
+    mix-blend-mode: multiply;
   }
   form {
-    grid-column: 2;
-    place-self: start center;
+    place-self: center;
     width: min(27.5rem, 100% - 6rem);
-    /* Anchor every state to the height of the full profile step. */
-    padding-block: clamp(2rem, 50dvh - 19rem, 25dvh) 2rem;
+    padding-block: 2rem 3rem;
   }
   fieldset {
     opacity: 1;
@@ -389,6 +424,67 @@
   @keyframes spin {
     to {
       transform: rotate(360deg);
+    }
+  }
+  @media (width < 54rem) {
+    .auth {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto 1fr;
+      padding-inline: clamp(1rem, 5vw, 2rem);
+    }
+    .art {
+      position: static;
+      height: auto;
+      width: min(27.5rem, 100%);
+      justify-self: center;
+      padding-block: clamp(1rem, 4dvh, 2rem);
+      background: none;
+    }
+    .art::before,
+    .art::after {
+      content: none;
+    }
+    .brand {
+      position: static;
+      gap: 0.5rem;
+      font-size: 1.25rem;
+    }
+    .brand img {
+      width: 2.25rem;
+      height: auto;
+    }
+    form {
+      align-self: start;
+      width: min(27.5rem, 100%);
+      padding-top: clamp(0.75rem, 38dvh - 15rem, 6rem);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .back {
+      position: static;
+      flex: none;
+    }
+  }
+  @media (width < 54rem), (height < 42rem) {
+    h1 {
+      font-size: clamp(1.75rem, 8vw, 2rem);
+    }
+    .progress-slot {
+      height: 2rem;
+    }
+  }
+  @media (height < 42rem) {
+    form {
+      padding-block: 0.875rem;
+    }
+    .stage {
+      gap: 0.375rem;
+    }
+    footer {
+      gap: 0.625rem;
     }
   }
   @media (prefers-reduced-motion: no-preference) {
