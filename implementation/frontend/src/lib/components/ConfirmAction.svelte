@@ -14,13 +14,22 @@
   }
 
   function finish(accepted: boolean) {
-    resolve?.(accepted);
+    // The native close event may arrive after navigation has destroyed the dialog.
+    const done = resolve;
+    if (!done) return;
     resolve = undefined;
-    dialog.close();
+    dialog?.close();
+    done(accepted);
   }
 </script>
 
-<Dialog bind:this={dialog} label={action?.title ?? "Подтверждение"} onclose={() => finish(false)}>
+<Dialog
+  bind:this={dialog}
+  label={action?.title ?? "Подтверждение"}
+  onclose={() => {
+    if (!dialog?.isOpen()) finish(false);
+  }}
+>
   <p>{action?.message}</p>
   {#snippet actions()}
     <button type="button" onclick={() => finish(false)}>Вернуться</button>

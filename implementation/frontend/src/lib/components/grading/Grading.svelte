@@ -385,7 +385,11 @@
               focusScore(q.questionId);
             }}>Вопрос {i + 1}</button
           >
-          <span class="numeric">{q.score ?? "—"} → {scores[q.questionId] ?? "—"}</span>
+          <span class="numeric"
+            >{q.score?.toLocaleString("ru", { maximumFractionDigits: 10 }) ?? "—"} → {scores[
+              q.questionId
+            ]?.toLocaleString("ru", { maximumFractionDigits: 10 }) ?? "—"}</span
+          >
           <button aria-label={"Откатить изменение в вопросе " + (i + 1)} onclick={() => undo(q.questionId)}
             >Откатить</button
           >

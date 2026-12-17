@@ -572,7 +572,7 @@
     >
   {:else if seconds === 0}<span role="status">Время вышло</span>
   {:else if seconds !== undefined}<span class="numeric" role="timer" aria-label="Оставшееся время"
-      ><span class="time-label">Осталось </span>{formatTime(seconds)}</span
+      ><span class="time-label">Осталось&nbsp;</span>{formatTime(seconds)}</span
     >{/if}
 {/snippet}
 

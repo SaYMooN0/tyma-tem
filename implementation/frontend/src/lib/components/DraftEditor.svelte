@@ -62,6 +62,7 @@
   let revision = $state(untrack(() => model.revision));
   let error = $state("");
   let fieldErrors = $state<Issue[]>([]);
+  let revisionConflict = $state(false);
   let failedSnapshot = $state<string>();
   let unconfirmed = $state.raw<{ content: TestContent; signature: string }>();
   let request: Promise<void> | undefined;
@@ -250,6 +251,13 @@
   let storageError = $state(false);
   let recovered = $state(false);
   let stale = $state(!!local && local.revision !== untrack(() => revision));
+  function openLatest() {
+    if (pending || saving) return;
+    // A different tab may have cleared storage after saving its own revision.
+    // Persist this window's work before opening the server copy and offering the choice.
+    storageError = !backup.write({ revision, content });
+    if (!storageError) window.location.reload();
+  }
   function restore() {
     const copy = local?.content;
     if (copy && Array.isArray(copy.questions) && Array.isArray(copy.structure) && copy.settings) {
@@ -321,6 +329,7 @@
     question.content = text.slice(0, 500);
   }
   function showFailure(result: Failure) {
+    revisionConflict = result.errKey === "DraftRevisionChanged";
     error = failureText(result);
     fieldErrors = issuesFor(result.fields);
   }
@@ -526,6 +535,9 @@
   {#if error && tab !== "publication"}
     <div role="alert" class="error">
       {error}
+      {#if revisionConflict}<button disabled={saving || !!pending || storageError} onclick={openLatest}
+          >Открыть свежую редакцию</button
+        >{/if}
       {#each fieldErrors as item}
         {@const index = item.question}
         {#if index !== undefined}<button onclick={() => select(index)}>Вопрос {index + 1} · {item.message}</button
@@ -699,9 +711,15 @@
     <button disabled={saving} onclick={() => leave.close()}>Остаться</button>
     {#if dirty}<button disabled={saving} class="danger" onclick={() => leaveDraft(true)}>Выйти без сохранения</button
       >{/if}
-    <button class="primary" disabled={saving || !!pending} onclick={() => leaveDraft()}
-      >{dirty ? "Сохранить и выйти" : "Выйти"}</button
-    >
+    {#if error && revisionConflict}
+      <button class="primary" disabled={saving || !!pending || storageError} onclick={openLatest}
+        >Открыть свежую редакцию</button
+      >
+    {:else}
+      <button class="primary" disabled={saving || !!pending} onclick={() => leaveDraft()}
+        >{dirty ? "Сохранить и выйти" : "Выйти"}</button
+      >
+    {/if}
   {/snippet}
 </Dialog>
 

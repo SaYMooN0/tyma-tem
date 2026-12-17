@@ -266,6 +266,16 @@ try {
     );
     await shot(sp, "student-restored");
     events.push({ studentResponseRestored: true });
+    const back = sp.getByRole("link", { name: "Все сессии", exact: true });
+    await back.click();
+    await btn(sp, "Вернуться").click();
+    assert.equal(await sp.locator("textarea").inputValue(), "Сохранённый локально ответ");
+    await back.click();
+    await btn(sp.getByRole("dialog"), "Выйти").click();
+    await sp.waitForURL(/\/assignments/);
+    await sp.goto(origin + "/sessions/" + sessionId);
+    assert.equal(await sp.locator("textarea").inputValue(), "Сохранённый локально ответ");
+    events.push({ studentExitAndResume: true });
     await sp.route("**/answers/**", (r) => r.abort(), { times: 1 });
     await btn(sp, "Сохранить ответ").click();
     await btn(sp, "Повторить сохранение").waitFor();
