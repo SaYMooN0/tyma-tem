@@ -103,15 +103,23 @@ try {
         });
     await choice.check();
     await choice.focus();
+    if (enabled)
+      await p.waitForFunction(
+        () =>
+          document.querySelector(".condition .rendered-text :is(span,bdi)[id]") &&
+          document.querySelector(".student-question .option span > :is(span,bdi)[id]"),
+        undefined,
+        { timeout: 3500 },
+      );
     const samples = await p.locator(".condition").evaluate(async (node) => {
       const answers = document.querySelector(".student-question fieldset");
       const records = [];
       const read = () => {
         const tag = node.querySelector(
-          ".rendered-text span, .rendered-text bdi",
+          ".rendered-text :is(span,bdi)[id]",
         );
         const bounds = node.getBoundingClientRect();
-        const option = answers.querySelector(".option span > :is(span,bdi)");
+        const option = answers.querySelector(".option span > :is(span,bdi)[id]");
         records.push({
           answerId: answers.id,
           optionTag: option?.tagName,
@@ -130,7 +138,7 @@ try {
       read();
       const observer = new MutationObserver(read);
       observer.observe(node, { attributeFilter: ["id"] });
-      await new Promise((resolve) => setTimeout(resolve, 1650));
+      await new Promise((resolve) => setTimeout(resolve, 2150));
       observer.disconnect();
       return records;
     });

@@ -18,7 +18,7 @@ export function sessionLabel(row: Title) {
 export const statuses: Record<string, string> = {
   Pending: "На проверке",
   Graded: "Проверено",
-  NotTaken: "Не пройдено",
+  NotTaken: "Не сдано",
   Submitted: "Сдано"
 };
 

@@ -55,7 +55,7 @@ function receive(name) {
 const browser = await firefox.launch();
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const errors = [];
-async function tab(id, group) {
+async function tab(id, group, invitation) {
   const teacher = id === "teacher";
   const [width, height, firstName, lastName] = {
     teacher: [1400, 850, "Ирина", "Лапина"],
@@ -74,8 +74,11 @@ async function tab(id, group) {
   });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(
-    origin + "/login?register=" + (teacher ? "teacher" : "student"),
+    invitation
+      ? origin + "/login?" + new URLSearchParams(invitation)
+      : origin + "/login?register=" + (teacher ? "teacher" : "student"),
   );
+  if (invitation) await button(page, "Зарегистрироваться").tap();
   const fill = (name, value) => page.locator("[name=" + name + "]").fill(value);
   await fill("login", "class_" + randomUUID().slice(-9));
   await fill("password", randomUUID());
@@ -129,7 +132,8 @@ async function teach() {
   const { testId } = await publish(token, spec);
   const waitBoth = (label) =>
     Promise.all(["phone", "tablet"].map((id) => receive(id + "-" + label)));
-  await waitBoth("ready");
+  // The phone registers through the invitation after the teacher starts.
+  await receive("tablet-ready");
   const { sessionId } = await api("sessions/sessions", {
     token,
     method: "POST",
@@ -181,9 +185,12 @@ async function teach() {
   console.log("2 students × 3, 6 receipts, 2 submissions, finalized");
 }
 async function study(id) {
-  const p = await tab(id, await receive("group"));
-  const { sessionId, code } = await receive("room");
-  await p.locator("#session-code").fill(code);
+  const group = await receive("group");
+  const invitation = id === "phone" ? await receive("room") : undefined;
+  const p = await tab(id, group, invitation);
+  const { sessionId, code } = invitation ?? (await receive("room"));
+  if (invitation) assert.equal(await p.locator("#session-code").inputValue(), code);
+  else await p.locator("#session-code").fill(code);
   await button(p, "Подключиться").tap();
   await p.waitForURL("**/sessions/" + sessionId + "**");
   signal(id + "-joined");

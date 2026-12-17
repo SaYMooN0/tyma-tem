@@ -54,14 +54,20 @@ function stats(samples) {
 }
 
 async function makeSession(token, spec, testId, group, index, enabled, amount) {
-  const { sessionId } = await schedule(token, testId, group, `Нагрузочная сессия ${index}`);
   const clients = Array.from({ length: amount }, (_, n) => ({
-    label: `${enabled ? 'm' : 'i'}${index}_${n}`, enabled, group, sessionId, acknowledged: new Map()
+    label: `${enabled ? 'm' : 'i'}${index}_${n}`, enabled, group, acknowledged: new Map()
   }));
+  // Assignment validates the roster. Populate the group before creating the session.
+  await processLimit(clients, parallelism, async client => {
+    client.account = await register('Student', client.label, group);
+  });
+  const { sessionId } = await schedule(token, testId, group, `Нагрузочная сессия ${index}`);
+  for (const client of clients) client.sessionId = sessionId;
   activeSessions.push({ sessionId, spec, clients, enabled });
   allClients.push(...clients);
 }
 
+const setupStart = performance.now();
 const teacher = await register('Teacher', 'load');
 const managedSpec = testSpec('SharedAndControlled', 'нагрузка', { questions: rounds });
 const independentSpec = testSpec('FreeNavigation', 'параллельная нагрузка', { questions: rounds });
@@ -73,11 +79,6 @@ for (let index = 0; index < managedCount; index++) {
 }
 if (independentVersion) await makeSession(teacher.token, independentSpec, independentVersion, fakeGroup(), managedCount, false, independentCount);
 
-const setupStart = performance.now();
-await processLimit(allClients, parallelism, async client => {
-  try { client.account = await register('Student', client.label, client.group); }
-  catch (error) { errors.push(`register ${client.label}: ${describe(error)}`); }
-});
 for (const session of activeSessions) {
   await command(teacher.token, session.sessionId, 'start');
 }

@@ -334,6 +334,7 @@
     {:else}
       <SavePanel
         dirty={unsaved}
+        incomplete={missing.length > 0}
         {saving}
         failed={!!error}
         summary={changeCount(edits.length)}

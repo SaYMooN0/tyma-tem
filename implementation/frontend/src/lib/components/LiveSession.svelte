@@ -637,7 +637,9 @@
     {#if monitoringIssue && work && !work.finishedAt}<small role="status">{monitoringIssue}</small>{/if}
   {/if}
   {#if loading}<p role="status">Загрузка сессии…</p>{/if}
-  {#if refreshError}<p class:error={!preparing} class:quiet={preparing} role="status">{refreshError}</p>{/if}
+  {#if refreshError && refreshError !== error}<p class:error={!preparing} class:quiet={preparing} role="status">
+      {refreshError}
+    </p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#if teacher}
@@ -668,7 +670,9 @@
       {:else if managed && !closed && waiting && live?.admitted}
         <h2>Вы подключены</h2>
         <p>Первый вопрос появится автоматически, когда преподаватель откроет его.</p>
-        {@render connectedCount()}
+        {#if live.connectedStudentCount > 0}{@render connectedCount()}{:else}<p class="quiet" role="status">
+            Уточняем число подключений…
+          </p>{/if}
       {:else if !work || work.finishedAt}
         {#if work?.finishedAt || exhausted}
           <SubmissionReceipt

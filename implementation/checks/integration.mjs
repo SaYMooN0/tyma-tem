@@ -439,7 +439,8 @@ assert.equal((await api(`sessions/sessions/${cancelled}`, { token: learner.token
 console.log('Расписание: подготовка и завершение по времени, повторная отмена.');
 
 const forwardTest = testSpec('OnlyForward', 'самостоятельная с проверкой', { manual: true, attemptSeconds: null });
-Object.assign(forwardTest.structure[1], { kind: 'Random', maxPoints: 4, questionDurationSeconds: 30 });
+forwardTest.questions[1].maxPoints = 4;
+Object.assign(forwardTest.structure[1], { kind: 'Random', questionDurationSeconds: 30 });
 const forwardVersion = await publish(teacher.token, forwardTest);
 const forwardId = (await schedule(teacher.token, forwardVersion.testId, group, 'Проверка навигации')).sessionId;
 await command(teacher.token, forwardId, 'start');

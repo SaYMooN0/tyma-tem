@@ -173,7 +173,7 @@
         <option value="">Все статусы</option>
         <option value="Pending">На проверке</option>
         <option value="Graded">Проверено</option>
-        <option value="NotTaken">Не пройдено</option>
+        <option value="NotTaken">Не сдано</option>
       </select>
       <span class="quiet" role="status">Студентов · {filtered.length} из {people.length}</span>
     </div>
@@ -224,7 +224,7 @@
                       Все ({item.attempts.length}) <Icon data={shown ? ArrowUp01Icon : ArrowDown01Icon} size={16} />
                     </button>
                   {/if}
-                {:else}<small>Нет попыток</small>{/if}
+                {:else}<small>Нет сданных попыток</small>{/if}
               </div>
             </div>
             {#if multiple && shown}

@@ -42,6 +42,17 @@
     busy = true;
     error = undefined;
     try {
+      // A new student's group membership can reach test-taking just after registration.
+      // Poll the read endpoint first so that a valid link doesn't consume a wrong-code attempt.
+      if (request.sessionId) {
+        for (const delay of [150, 300, 600, 1000, 1500]) {
+          const state = await ApiTestTakingService.runtime(fetch, token, request.sessionId);
+          if (disposed) return;
+          if (state.isOk || !state.errKey.endsWith("NotFound")) break;
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          if (disposed) return;
+        }
+      }
       const result = await ApiTestTakingService.admit(fetch, token, request.code, request.sessionId);
       if (disposed) return;
       if (result.isOk) await joined(result.sessionId);

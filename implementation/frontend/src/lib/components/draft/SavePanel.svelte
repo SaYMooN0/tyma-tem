@@ -7,6 +7,7 @@
     dirty,
     saving,
     pending = false,
+    incomplete = false,
     failed = false,
     summary,
     save,
@@ -17,6 +18,7 @@
     dirty: boolean;
     saving: boolean;
     pending?: boolean;
+    incomplete?: boolean;
     failed?: boolean;
     summary: string;
     save: () => void;
@@ -33,6 +35,7 @@
       {#if pending}Загрузка файлов…
       {:else if saving}Сохранение…
       {:else if dirty}<span class="dot"></span>{summary}
+      {:else if incomplete}Проверка не завершена
       {:else}<Icon data={CheckmarkCircle02Icon} size={19} />Сохранено{/if}
       {@render failure?.()}
     </div>
